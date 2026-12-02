@@ -4,7 +4,7 @@
 
 <p>
   <b>Minecraft: Bedrock Edition worlds in Go</b><br>
-  Read and written byte for byte as BDS does, fast, low memory
+  Helix's own world format, and BDS worlds read and written byte for byte
 </p>
 
 [![Minecraft](https://img.shields.io/badge/minecraft-v1.26.60_%7C_1.26.62_(Bedrock)-black)](https://feedback.minecraft.net/hc/en-us/sections/360001186971-Release-Changelogs)
@@ -17,9 +17,13 @@
 
 ## Why world?
 
-Helix needs its worlds to be BDS's worlds. world reads and writes the LevelDB database, chunks and
-`level.dat` byte for byte the way the Bedrock Dedicated Server (BDS) does, so the same world works
-in BDS and in Helix: move it from one to the other and back, and nothing is lost or changed.
+world has two formats. Helix runs on its own (`hx`), which loads only what is needed and backs up
+while the server runs. BDS's is there so worlds move both ways: `convert` turns a BDS world into a
+Helix one and back, losing nothing.
+
+For BDS worlds, world reads and writes the LevelDB database, chunks and
+`level.dat` byte for byte the way the Bedrock Dedicated Server (BDS) does, so nothing
+is lost or changed on the way to Helix and back.
 
 Existing Go world readers aim to load and save worlds the game accepts, not to match BDS byte for
 byte, so we wrote our own. Owning the code also lets us optimize reading and writing for Helix
@@ -70,6 +74,10 @@ return it.Error()
 | [`blockupgrader`](blockupgrader) | Upgrades block states saved by older Bedrock versions (pmmp's upgrade schemas) |
 | [`mcdb`](mcdb) | The world provider, one-to-one with BDS 1.26.60: chunks, entities, block entities, chunk metadata, level keys, players, plugin namespaces, 5-second batched writes; pluggable through `KV`, `WorldStore` and `PlayerStore` |
 | [`mcdb/leveldat`](mcdb/leveldat) | Reading and writing `level.dat`, keeping fields it does not know |
+| [`hx`](hx), [`hx/store`](hx/store) | Helix's own world format and its record store, with backups |
+| [`hxdb`](hxdb) | The world provider engines run on over a Helix world |
+| [`convert`](convert) | BDS world to Helix world and back |
+| [`lsm`](lsm) | Helix's own engine for BDS's LevelDB files |
 | [`cube`](cube) | Block positions, height ranges and faces |
 
 ## Supported versions
@@ -84,6 +92,7 @@ What works today and what is left is in [STATUS.md](STATUS.md).
 
 | Part | State |
 |---|---|
+| Helix's own world format, and converting BDS worlds both ways | 🟡 in use by the engine; memory limits and backup commands to come |
 | LevelDB with Bedrock's compression | ✅ done |
 | Chunks, entities, block entities, chunk metadata | ✅ byte for byte with BDS 1.26.60 |
 | Level keys, players, plugin namespaces, `level.dat` | ✅ byte for byte with BDS 1.26.60 |
