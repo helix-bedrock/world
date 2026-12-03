@@ -232,7 +232,7 @@ func Restore(dst string, opts store.Options, backups ...string) error {
 	if err != nil {
 		return err
 	}
-	defer d.Close()
+	defer func() { _ = d.Close() }()
 	written := map[string]bool{}
 	for i, dir := range backups {
 		if err := d.apply(dir, infos[i], written, opts); err != nil {
@@ -250,7 +250,7 @@ func (d *DirTarget) apply(dir string, info BackupInfo, written map[string]bool, 
 	if err != nil {
 		return err
 	}
-	defer src.Close()
+	defer func() { _ = src.Close() }()
 	sn, err := src.Snapshot()
 	if err != nil {
 		return err
@@ -388,7 +388,7 @@ func (d *DirTarget) copyPlain(dir, name string) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	st, err := f.Stat()
 	if err != nil {
 		return err

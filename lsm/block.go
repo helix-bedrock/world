@@ -103,14 +103,13 @@ func (b block) numRestarts() int { return len(b.restarts) / 4 }
 
 // blockIter walks a block's entries in order.
 type blockIter struct {
-	b       block
-	cmp     func(a, b []byte) int
-	off     int // offset of the next entry
-	key     []byte
-	value   []byte
-	valid   bool
-	err     error
-	restart int
+	b     block
+	cmp   func(a, b []byte) int
+	off   int // offset of the next entry
+	key   []byte
+	value []byte
+	valid bool
+	err   error
 }
 
 func newBlockIter(b block, cmp func(a, b []byte) int) *blockIter {

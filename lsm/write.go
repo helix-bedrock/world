@@ -219,7 +219,7 @@ func (d *DB) writeStreamTable(num uint64, s streamPut, seq uint64) (fileMeta, er
 	if err != nil {
 		return fileMeta{}, fmt.Errorf("lsm: open stream for %q: %w", s.key, err)
 	}
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 	path := filepath.Join(d.dir, tableName(num))
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"testing"
 
+	"github.com/helix-bedrock/world/leveldb/errors"
 	"github.com/helix-bedrock/world/leveldb/opt"
 	"github.com/helix-bedrock/world/leveldb/storage"
 	"github.com/helix-bedrock/world/leveldb/util"
@@ -59,7 +60,7 @@ func TestStreamValue(t *testing.T) {
 				t.Fatalf("%s: %s = %q %v", when, k, v, err)
 			}
 		}
-		if _, _, err := db.GetStream([]byte("missing"), nil); err != ErrNotFound {
+		if _, _, err := db.GetStream([]byte("missing"), nil); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("%s: missing key: %v", when, err)
 		}
 	}
@@ -82,7 +83,7 @@ func TestStreamValue(t *testing.T) {
 	if err := db.Delete([]byte("k"), nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := db.GetStream([]byte("k"), nil); err != ErrNotFound {
+	if _, _, err := db.GetStream([]byte("k"), nil); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("deleted key: %v", err)
 	}
 	_ = db.Close()

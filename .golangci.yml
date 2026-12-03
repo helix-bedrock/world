@@ -27,6 +27,12 @@ linters:
     gosec:
       excludes:
         - G115 # integer conversions are everywhere in binary formats; review them instead
+        # World folders: the caller picks the paths, and other tools read the files as BDS's.
+        - G301
+        - G302
+        - G304
+        - G306
+        - G703
     revive:
       rules:
         - name: exported

@@ -77,7 +77,7 @@ func testBDSWorld(t *testing.T, dir string) {
 	put(chunkKey(ow, '3'), mustNBT(t, map[string]any{"tick": int64(5)}))
 	put(chunkKey(ow, ':'), mustNBT(t, map[string]any{"tick": int64(6)}))
 	put(chunkKey(ow, 'w'), []byte("structure starts"))
-	var bes []byte
+	bes := make([]byte, 0, streamAt)
 	bes = append(bes, mustNBT(t, map[string]any{"id": "Sign", "Text": "hi"})...)
 	for _, f := range []byte("abc") {
 		bes = append(bes, bigChest(t, f)...)
@@ -176,16 +176,16 @@ func sameDB(t *testing.T, a, b string) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer da.Close()
+	defer func() { _ = da.Close() }()
 	db, err := lsm.Open(b, lsm.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	ia, _ := da.NewIterator(nil)
-	defer ia.Close()
+	defer func() { _ = ia.Close() }()
 	ib, _ := db.NewIterator(nil)
-	defer ib.Close()
+	defer func() { _ = ib.Close() }()
 	n := 0
 	oka, okb := ia.First(), ib.First()
 	for ; oka && okb; oka, okb = ia.Next(), ib.Next() {
@@ -235,7 +235,7 @@ func TestRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer w.Close()
+	defer func() { _ = w.Close() }()
 	rec, err := w.TerrainRecord(hx.Overworld, hx.ChunkPos{1, -2}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -305,7 +305,7 @@ func TestBDSWorld(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer w.Close()
+	defer func() { _ = w.Close() }()
 	chunks, raw, subs := 0, 0, 0
 	var (
 		rec []byte

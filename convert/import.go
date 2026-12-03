@@ -61,7 +61,7 @@ func Import(bdsDir, hxDir string, opts Options) error {
 	if err != nil {
 		return fmt.Errorf("convert: open BDS world: %w", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	w, err := hx.Open(hxDir, hx.Config{Store: opts.Store})
 	if err != nil {
 		return fmt.Errorf("convert: create Helix world: %w", err)
@@ -93,7 +93,6 @@ type importer struct {
 	terrain hx.Terrain
 	rec     []byte
 	digp    []byte
-	actor   []byte
 }
 
 // pendingKey is a chunk key waiting for its chunk to be written.
@@ -152,7 +151,7 @@ func (im *importer) keys() error {
 	if err != nil {
 		return fmt.Errorf("convert: %w", err)
 	}
-	defer it.Close()
+	defer func() { _ = it.Close() }()
 	for ok := it.First(); ok; ok = it.Next() {
 		if err := im.key(it); err != nil {
 			return err
@@ -274,7 +273,7 @@ func (im *importer) blockEntities(ow *hx.ObjectsWriter, key []byte) error {
 	if err != nil {
 		return err
 	}
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 	im.prog.p.Bytes += size
 	cr := nbt.NewCompoundReader(rc, size, nbt.LittleEndian)
 	for {

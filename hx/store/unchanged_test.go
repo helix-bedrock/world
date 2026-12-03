@@ -48,7 +48,7 @@ func TestUnchangedSkipped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 	f, _ = s.File("a.hx")
 	before, _ := s.Stat(f, []byte("k"))
 	if r := put(2, changed); r == before.Round {

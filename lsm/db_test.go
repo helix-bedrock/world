@@ -141,7 +141,7 @@ func checkIter(t *testing.T, db *DB, model map[string][]byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer it.Close()
+	defer func() { _ = it.Close() }()
 	i := 0
 	for ok := it.First(); ok; ok = it.Next() {
 		if i >= len(keys) || string(it.Key()) != keys[i] {
@@ -164,7 +164,7 @@ func TestSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	for i := range 200 {
 		if err := db.Put([]byte(fmt.Sprintf("k%03d", i)), []byte("old")); err != nil {
 			t.Fatal(err)
@@ -196,7 +196,7 @@ func TestPrefixIterator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	for _, k := range []string{"a1", "b1", "b2", "b3", "c1"} {
 		if err := db.Put([]byte(k), []byte(k)); err != nil {
 			t.Fatal(err)
@@ -209,7 +209,7 @@ func TestPrefixIterator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer it.Close()
+	defer func() { _ = it.Close() }()
 	var got []string
 	for ok := it.First(); ok; ok = it.Next() {
 		got = append(got, string(it.Key()))

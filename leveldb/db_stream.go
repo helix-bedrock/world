@@ -5,6 +5,7 @@ import (
 	"io"
 	"sync"
 
+	"github.com/helix-bedrock/world/leveldb/errors"
 	"github.com/helix-bedrock/world/leveldb/opt"
 )
 
@@ -85,7 +86,7 @@ func (v *version) getStream(ikey internalKey, ro *opt.ReadOptions) (value io.Rea
 		fikey, fval, fsize, ferr := v.s.tops.findStream(t, ikey, ro)
 		switch {
 		case ferr == nil:
-		case ferr == ErrNotFound:
+		case errors.Is(ferr, ErrNotFound):
 			return true
 		default:
 			err = ferr

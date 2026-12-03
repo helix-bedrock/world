@@ -20,7 +20,7 @@ func dumpWorld(t *testing.T, dir string) map[string]map[string]string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 	files, _, err := worldFiles(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +79,7 @@ func TestBackup(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "world")
 	w := openTestWorld(t, dir)
-	defer w.Close()
+	defer func() { _ = w.Close() }()
 	if err := os.MkdirAll(filepath.Join(dir, "bds"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestBackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer bw.Close()
+	defer func() { _ = bw.Close() }()
 	if _, _, err := bw.LoadChunk(Overworld, gone, nil, &Terrain{}); err != nil {
 		t.Fatal(err)
 	}

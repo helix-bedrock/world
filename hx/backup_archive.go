@@ -182,7 +182,7 @@ type hashReader struct {
 
 func (hr *hashReader) Read(p []byte) (int, error) {
 	n, err := hr.br.Read(p)
-	hr.h.Write(p[:n])
+	_, _ = hr.h.Write(p[:n])
 	return n, err
 }
 
@@ -190,7 +190,7 @@ func (hr *hashReader) ReadByte() (byte, error) {
 	b, err := hr.br.ReadByte()
 	if err == nil {
 		hr.one[0] = b
-		hr.h.Write(hr.one[:])
+		_, _ = hr.h.Write(hr.one[:])
 	}
 	return b, err
 }

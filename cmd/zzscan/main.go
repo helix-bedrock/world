@@ -1,3 +1,4 @@
+// Command zzscan inspects the actors and actor digests of a BDS world.
 package main
 
 import (
@@ -18,7 +19,7 @@ func main() {
 		fmt.Println(err)
 		return
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	it := db.NewIterator(util.BytesPrefix([]byte("actorprefix")), nil)
 	var sizes []int
 	total := 0

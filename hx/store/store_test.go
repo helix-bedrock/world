@@ -319,7 +319,7 @@ func TestSpace(t *testing.T) {
 func TestIndexApply(t *testing.T) {
 	var ix index
 	keys := []string{"d", "b", "f", "a", "c", "e"}
-	var ch []change
+	ch := make([]change, 0, len(keys))
 	for i, k := range slices.Sorted(slices.Values(keys)) {
 		ch = append(ch, change{key: []byte(k), e: entry{off: dataStart + uint64(i)*64, size: 41, round: 1, kind: 1}})
 	}
@@ -334,7 +334,7 @@ func TestIndexApply(t *testing.T) {
 	if len(old) != 3 {
 		t.Fatalf("old entries: %d", len(old))
 	}
-	var got []string
+	got := make([]string, 0, len(ix.ents))
 	for _, e := range ix.ents {
 		got = append(got, string(ix.key(e)))
 	}

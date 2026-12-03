@@ -175,11 +175,11 @@ func (t *BlockTable) addLocked(state []byte) (uint32, error) {
 	id := uint32(len(old.ends)) //nolint:gosec // checked above
 	rid, flags := t.resolve(state)
 	s := &tableSnap{
-		data:  append(old.data, state...),
+		data:  append(old.data, state...), //nolint:gocritic // snapshots share one growing array
 		rids:  append(old.rids, rid),
 		flags: append(old.flags, flags),
 	}
-	s.ends = append(old.ends, uint32(len(s.data))) //nolint:gosec // entries are small and few
+	s.ends = append(old.ends, uint32(len(s.data))) //nolint:gosec,gocritic // entries are small and few; as data above
 	t.byBytes[string(state)] = id
 	t.snap.Store(s)
 	return id, nil

@@ -20,8 +20,6 @@ const (
 	blockTrailerLen = 5
 	footerLen       = 48
 	tableMagic      = 0xdb4775248b80fb57
-	// maxHandleLen is the most two varints of a block handle take.
-	maxHandleLen = 2 * binary.MaxVarintLen64
 )
 
 // blockHandle is where a block sits in its table, its trailer not counted.
@@ -89,7 +87,7 @@ func (t *tableWriter) add(ikey, value []byte) error {
 	if len(value) >= t.opts.bigValue {
 		return t.addOwnBlock(ikey, value)
 	}
-	t.addIndexEntry(ikey)
+	t.addIndexEntry()
 	t.filter.addKey(userKey(ikey))
 	t.data.add(ikey, value)
 	t.noteKey(ikey)
@@ -102,7 +100,7 @@ func (t *tableWriter) add(ikey, value []byte) error {
 // addOwnBlock writes a big value in a data block of its own.
 func (t *tableWriter) addOwnBlock(ikey, value []byte) error {
 	t.flushBlock()
-	t.addIndexEntry(ikey)
+	t.addIndexEntry()
 	t.filter.addKey(userKey(ikey))
 	t.data.add(ikey, value)
 	t.noteKey(ikey)
@@ -117,7 +115,7 @@ func (t *tableWriter) addStream(ikey []byte, src io.Reader, size int64) error {
 		return t.err
 	}
 	t.flushBlock()
-	t.addIndexEntry(ikey)
+	t.addIndexEntry()
 	t.filter.addKey(userKey(ikey))
 	t.noteKey(ikey)
 	h, err := t.writeStreamBlock(ikey, src, size)
@@ -172,13 +170,13 @@ type crcWriter struct {
 
 func (c *crcWriter) Write(p []byte) (int, error) {
 	n, err := c.w.Write(p)
-	c.crc.Write(p[:n])
+	_, _ = c.crc.Write(p[:n])
 	c.n += int64(n)
 	return n, err
 }
 
-// addIndexEntry adds the index entry of the block before ikey, if one is pending.
-func (t *tableWriter) addIndexEntry(ikey []byte) {
+// addIndexEntry adds the index entry of the block before the next key, if one is pending.
+func (t *tableWriter) addIndexEntry() {
 	if !t.pendingIndex {
 		return
 	}

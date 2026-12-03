@@ -2,6 +2,7 @@ package mcdb
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 )
 
@@ -67,5 +68,8 @@ func (rd *chunkReader) get(key []byte) ([]byte, error) {
 // has reports whether key exists, buffered or read.
 func (rd *chunkReader) has(key []byte) (bool, error) {
 	_, err := rd.get(key)
-	return err == nil, nil
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
 }

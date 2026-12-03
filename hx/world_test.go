@@ -126,7 +126,7 @@ func TestWorld(t *testing.T) {
 	}
 
 	w = openTestWorld(t, dir)
-	defer w.Close()
+	defer func() { _ = w.Close() }()
 	var (
 		buf []byte
 		tr  Terrain
@@ -195,7 +195,7 @@ func TestWorld(t *testing.T) {
 // snapshot taken before still reads the old objects.
 func TestObjectsResave(t *testing.T) {
 	w := openTestWorld(t, t.TempDir())
-	defer w.Close()
+	defer func() { _ = w.Close() }()
 	pos := ChunkPos{2, 2}
 	src := testObjects(t)
 	src.BlockEntities = append(append([]byte(nil), src.BlockEntities...), bigChest(t, 'b')...)
@@ -269,9 +269,11 @@ func TestLevelDat(t *testing.T) {
 	if err != nil || !bytes.Equal(stored, file) {
 		t.Fatalf("level.dat copy differs: %v", err)
 	}
-	w.Close()
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
 	w = openTestWorld(t, dir)
-	defer w.Close()
+	defer func() { _ = w.Close() }()
 	got, err := w.LevelDat()
 	if err != nil {
 		t.Fatal(err)
@@ -294,7 +296,7 @@ func TestParseRegion(t *testing.T) {
 // a reused buffer, terrain decode.
 func BenchmarkLoadTerrain(b *testing.B) {
 	w := openTestWorld(b, b.TempDir())
-	defer w.Close()
+	defer func() { _ = w.Close() }()
 	r := w.NewRound()
 	if err := r.PutChunk(Overworld, ChunkPos{3, -4}, filledChunk(newTestRegistry()), nil, nil); err != nil {
 		b.Fatal(err)

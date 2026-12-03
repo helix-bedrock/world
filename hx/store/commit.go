@@ -389,7 +389,7 @@ func (s *Store) syncDirs(dir string) error {
 // location and deletion, in key order.
 func (s *Store) journalCommit(round uint64) error {
 	w := &s.w
-	jb := append(w.jbuf[:0], make([]byte, commitHeaderLen)...)
+	jb := append(w.jbuf[:0], make([]byte, commitHeaderLen)...) //nolint:gocritic // kept in w.jbuf again once written
 	jb = binary.AppendUvarint(jb, round)
 	// Count the files with records, not w.files: a file whose every write was skipped as
 	// unchanged is in w.files but writes nothing here, and a count above the files that

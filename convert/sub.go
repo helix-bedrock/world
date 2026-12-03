@@ -32,7 +32,7 @@ func (st *subTranslator) translate(value []byte, index int8) (hx.Sub, error) {
 	s := hx.Sub{Index: index, Version: value[0], Layers: layers}
 	st.enc, err = appendBDSSub(st.enc[:0], &s, st.table)
 	if err != nil || !bytes.Equal(st.enc, value) {
-		return raw, nil
+		return raw, nil //nolint:nilerr // what cannot be written back is kept raw
 	}
 	return s, nil
 }

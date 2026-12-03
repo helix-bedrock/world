@@ -574,7 +574,7 @@ func (v view) fieldName(f store.FileID, key []byte) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		defer rc.Close()
+		defer func() { _ = rc.Close() }()
 		r = rc
 	}
 	var head [3]byte

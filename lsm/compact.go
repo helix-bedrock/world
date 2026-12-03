@@ -494,7 +494,7 @@ func (t *tableWriter) addRawBlock(ikey []byte, src *table, h blockHandle) error 
 		return t.err
 	}
 	t.flushBlock()
-	t.addIndexEntry(ikey)
+	t.addIndexEntry()
 	t.filter.addKey(userKey(ikey))
 	t.noteKey(ikey)
 	sec := io.NewSectionReader(src.f, int64(h.offset), int64(h.size+blockTrailerLen)) //nolint:gosec // in range

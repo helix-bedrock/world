@@ -174,7 +174,7 @@ func TestColumnRoundTrip(t *testing.T) {
 	}
 
 	db = openTest(t, dir, reg)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	if db.LevelDat().LevelName != "round trip" {
 		t.Fatalf("level name %q", db.LevelDat().LevelName)
 	}
@@ -297,7 +297,7 @@ func payloadRecords(t *testing.T, db *DB) int {
 func TestStagedLoad(t *testing.T) {
 	reg := newTestRegistry()
 	db := openTest(t, t.TempDir(), reg)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	pos, dim := mcdb.ChunkPos{-1, 4}, mcdb.Overworld
 	chest, sign := cube.Pos{-10, 20, 70}, cube.Pos{-11, 20, 70}
 	col := &chunk.Column{

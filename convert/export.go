@@ -25,7 +25,7 @@ func Export(hxDir, bdsDir string, opts Options) error {
 	if err != nil {
 		return fmt.Errorf("convert: open Helix world: %w", err)
 	}
-	defer w.Close()
+	defer func() { _ = w.Close() }()
 	return ExportWorld(w, bdsDir, opts)
 }
 
@@ -420,7 +420,7 @@ func copyFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	defer in.Close()
+	defer func() { _ = in.Close() }()
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}

@@ -45,11 +45,11 @@ func (db *DB) eachBlockEntity(k dbKey, fn func(pos cube.Pos, raw []byte) error) 
 	if err != nil {
 		return err
 	}
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 	cr := nbt.NewCompoundReader(rc, size, nbt.LittleEndian)
 	for {
 		c, err := cr.Next()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return nil
 		}
 		if err != nil {
@@ -199,7 +199,7 @@ func (s *streamValue) count() (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 	return io.Copy(io.Discard, rc)
 }
 
@@ -242,7 +242,7 @@ func (r *keptReader) Read(p []byte) (int, error) {
 		r.cur = r.cur[n:]
 		return n, nil
 	}
-	if r.err != io.EOF {
+	if !errors.Is(r.err, io.EOF) {
 		return 0, r.err
 	}
 	for r.buf.Len() == 0 {
@@ -267,7 +267,7 @@ func (r *keptReader) Read(p []byte) (int, error) {
 func (r *keptReader) nextKept() error {
 	for {
 		c, err := r.cr.Next()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			if r.found != len(r.v.keep) {
 				return fmt.Errorf("%d of %d kept block entities stored", r.found, len(r.v.keep))
 			}

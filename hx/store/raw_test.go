@@ -15,7 +15,7 @@ func TestRawCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer src.Close()
+	defer func() { _ = src.Close() }()
 	sf, _ := src.File("a.hx")
 	big := make([]byte, 3<<20)
 	rng := rand.New(rand.NewPCG(1, 2))
@@ -80,7 +80,7 @@ func TestRawCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ro.Close()
+	defer func() { _ = ro.Close() }()
 	rf, _ := ro.File("b.hx")
 	if got, err := ro.Get(rf, []byte("small"), nil); err != nil || !bytes.Equal(got, small) {
 		t.Fatalf("small copy: %v", err)

@@ -36,7 +36,7 @@ func TestWrittenReadByLevelDB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ldb.Close()
+	defer func() { _ = ldb.Close() }()
 	for k, want := range model {
 		got, err := ldb.Get([]byte(k), nil)
 		if err != nil || !bytes.Equal(got, want) {
@@ -86,7 +86,7 @@ func TestReadsLevelDB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	checkAgainst(t, db, model)
 }
 
@@ -124,14 +124,14 @@ func TestBDSWorld(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	lit := ldb.NewIterator(nil, nil)
 	defer lit.Release()
 	it, err := db.NewIterator(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer it.Close()
+	defer func() { _ = it.Close() }()
 	n, bytesRead := 0, 0
 	ok := it.First()
 	for lit.Next() {
@@ -163,7 +163,7 @@ func checkGet(t *testing.T, db *DB, key, want []byte) {
 	if err != nil {
 		t.Fatalf("GetStream %q: %v", key, err)
 	}
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 	got, err = io.ReadAll(rc)
 	if err != nil || size != int64(len(want)) || !bytes.Equal(got, want) {
 		t.Fatalf("GetStream %q: %d bytes, %v; want %d", key, len(got), err, len(want))

@@ -174,7 +174,7 @@ func (d *DB) readManifest(name string) error {
 	if err != nil {
 		return fmt.Errorf("lsm: open %s: %w", name, err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	r := newLogReader(f)
 	v := &version{}
 	for {
@@ -251,7 +251,7 @@ func (d *DB) replayLog(num uint64, mem **memtable, edit *versionEdit) error {
 	if err != nil {
 		return fmt.Errorf("lsm: open log %d: %w", num, err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	r := newLogReader(f)
 	for {
 		rec, err := r.next()
