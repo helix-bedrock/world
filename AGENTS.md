@@ -44,7 +44,7 @@ package you touch and update it when behaviour changes.
 1. A world saved by this repo opens in the current Minecraft client and in BDS.
    The client is stricter than BDS: it crashed on Dragonfly's format (biome
    copy markers, zero-layer sub chunks). Chunk version 42 and `6` keys are
-   what BDS 1.26.60 writes, so mcdb writes them again; check a world in the
+   what BDS 1.26.70 writes, so mcdb writes them again; check a world in the
    client after changing chunk output.
 2. Disk output matches a world saved by the game. When you change what is
    written, save a world in the game, write it with this repo, and compare the
@@ -56,8 +56,8 @@ package you touch and update it when behaviour changes.
 5. Unknown `level.dat` fields are kept and written back unchanged.
 6. Never import the engine or `helix-api`.
 7. The BDS side (`lsm`, `leveldb`, `mcdb`) is one-to-one with BDS (currently
-   1.26.70 for every key family in worlds it saved, POI keys included; the
-   `dump-storage-keys` map of keys read at boot is still from 1.26.60);
+   1.26.70 for every key family in worlds it saved, POI keys included, and
+   for the `dump-storage-keys` map of keys it reads at boot);
    Helix's own format (`hx`) must convert to and from it without loss. For
    the BDS side: every key BDS writes,
    its format and how BDS reads it. Check changes by round-tripping a world

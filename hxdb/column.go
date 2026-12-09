@@ -15,7 +15,7 @@ import (
 	"github.com/helix-bedrock/world/mcdb"
 )
 
-// BDS 1.26.60 chunk key tags this provider reads or writes; the bytes are
+// BDS 1.26.70 chunk key tags this provider reads or writes; the bytes are
 // mcdb's (keys.go), which documents each.
 const (
 	tagVersion       = ','
@@ -32,7 +32,7 @@ const (
 var extraTags = [...]byte{'5', '8', '9', '<', '=', 'w', 'y', 'z'}
 
 const (
-	// chunkVersion is the chunk format version BDS 1.26.60 writes.
+	// chunkVersion is the chunk format version BDS 1.26.70 writes.
 	chunkVersion = 42
 	// legacyEntitiesBelow is the chunk version below which BDS still reads
 	// entities from the old '2' key.

@@ -16,7 +16,7 @@ import (
 	"github.com/helix-bedrock/world/hx"
 )
 
-// Key prefixes of BDS 1.26.60 that are not chunk keys.
+// Key prefixes of BDS 1.26.70 that are not chunk keys.
 const (
 	digpPrefix   = "digp"
 	actorPrefix  = "actorprefix"
@@ -35,7 +35,7 @@ const tagData3D = '+'
 // and "poi.0.regions" (13 bytes) reads as dimension "gion", far above it.
 const maxDimension = 1024
 
-// chunkTags are the chunk tags BDS 1.26.60 reads or writes (mcdb/keys.go),
+// chunkTags are the chunk tags BDS 1.26.70 reads or writes (mcdb/keys.go),
 // plus Helix's '|' (legacy states). Keys with other tags are level keys.
 var chunkTags = [256]bool{
 	',': true, 'v': true, '+': true, '-': true, '.': true, '0': true, '1': true,

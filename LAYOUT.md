@@ -80,8 +80,8 @@ Package-by-package map of the library. Not loaded into agent context; search it 
 - `chunk`: chunks, sub chunks, palettes and paletted storage; disk and network
   encoding; `Upgrader` for legacy (pre-1.13) IDs and old block states.
 - `blockupgrader`: applies pmmp's block upgrade schemas in `schemas/`.
-- `mcdb`: the world provider. Chunk tags and actor keys in `keys.go`, level
-  keys in `levelkeys.go`, the POI keys of 1.26.70 in `poi.go` (`poi_types`,
+- `mcdb`: the world provider, one-to-one with the keys of BDS 1.26.70.
+  Chunk tags and actor keys in `keys.go`, level keys in `levelkeys.go`, the POI keys of 1.26.70 in `poi.go` (`poi_types`,
   `poi.<dim>.regions` and `poi.<dim>.regions.<x>.<z>`: raw binary, kept and
   converted as level keys like any other; decoders and encoders for tools,
   `FuzzPOI`), chunk/entity/block entity storage in `db.go` (a

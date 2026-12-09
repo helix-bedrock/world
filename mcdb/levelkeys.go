@@ -1,8 +1,8 @@
 package mcdb
 
-// Level keys of BDS 1.26.60: every world-wide key it reads, writes or scans
+// Level keys of BDS 1.26.70: every world-wide key it reads, writes or scans
 // when a world opens or is played, found by watching every storage call of
-// a running BDS, plus the POI keys worlds saved by BDS 1.26.70 have (poi.go).
+// a running BDS. The POI keys are in poi.go.
 // Values are LE NBT unless noted; their contents belong to the systems that
 // own them. Use them with LoadLevel, StoreLevel, DeleteLevel and
 // ForEachLevel.
