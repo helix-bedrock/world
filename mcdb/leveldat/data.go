@@ -75,32 +75,35 @@ type Data struct {
 		WalkSpeed              float32 `nbt:"walkSpeed"`
 		VerticalFlySpeed       float32 `nbt:"verticalFlySpeed"`
 	} `nbt:"abilities"`
-	BonusChestEnabled                      bool           `nbt:"bonusChestEnabled"`
-	BonusChestSpawned                      bool           `nbt:"bonusChestSpawned"`
-	CommandBlockOutput                     bool           `nbt:"commandblockoutput"`
-	CommandBlocksEnabled                   bool           `nbt:"commandblocksenabled"`
-	CommandsEnabled                        bool           `nbt:"commandsEnabled"`
-	CurrentTick                            int64          `nbt:"currentTick"`
-	DoDayLightCycle                        bool           `nbt:"dodaylightcycle"`
-	DoEntityDrops                          bool           `nbt:"doentitydrops"`
-	DoFireTick                             bool           `nbt:"dofiretick"`
-	DoImmediateRespawn                     bool           `nbt:"doimmediaterespawn"`
-	DoInsomnia                             bool           `nbt:"doinsomnia"`
-	DoMobLoot                              bool           `nbt:"domobloot"`
-	DoMobSpawning                          bool           `nbt:"domobspawning"`
-	DoTileDrops                            bool           `nbt:"dotiledrops"`
-	DoWeatherCycle                         bool           `nbt:"doweathercycle"`
-	DrowningDamage                         bool           `nbt:"drowningdamage"`
-	EduLevel                               bool           `nbt:"eduLevel"`
-	EducationFeaturesEnabled               bool           `nbt:"educationFeaturesEnabled"`
-	ExperimentalGamePlay                   bool           `nbt:"experimentalgameplay"`
-	FallDamage                             bool           `nbt:"falldamage"`
-	FireDamage                             bool           `nbt:"firedamage"`
-	FunctionCommandLimit                   int32          `nbt:"functioncommandlimit"`
-	HasBeenLoadedInCreative                bool           `nbt:"hasBeenLoadedInCreative"`
-	HasLockedBehaviourPack                 bool           `nbt:"hasLockedBehaviorPack"`
-	HasLockedResourcePack                  bool           `nbt:"hasLockedResourcePack"`
-	ImmutableWorld                         bool           `nbt:"immutableWorld"`
+	BonusChestEnabled        bool  `nbt:"bonusChestEnabled"`
+	BonusChestSpawned        bool  `nbt:"bonusChestSpawned"`
+	CommandBlockOutput       bool  `nbt:"commandblockoutput"`
+	CommandBlocksEnabled     bool  `nbt:"commandblocksenabled"`
+	CommandsEnabled          bool  `nbt:"commandsEnabled"`
+	CurrentTick              int64 `nbt:"currentTick"`
+	DoDayLightCycle          bool  `nbt:"dodaylightcycle"`
+	DoEntityDrops            bool  `nbt:"doentitydrops"`
+	DoFireTick               bool  `nbt:"dofiretick"`
+	DoImmediateRespawn       bool  `nbt:"doimmediaterespawn"`
+	DoInsomnia               bool  `nbt:"doinsomnia"`
+	DoMobLoot                bool  `nbt:"domobloot"`
+	DoMobSpawning            bool  `nbt:"domobspawning"`
+	DoTileDrops              bool  `nbt:"dotiledrops"`
+	DoWeatherCycle           bool  `nbt:"doweathercycle"`
+	DrowningDamage           bool  `nbt:"drowningdamage"`
+	EduLevel                 bool  `nbt:"eduLevel"`
+	EducationFeaturesEnabled bool  `nbt:"educationFeaturesEnabled"`
+	ExperimentalGamePlay     bool  `nbt:"experimentalgameplay"`
+	FallDamage               bool  `nbt:"falldamage"`
+	FireDamage               bool  `nbt:"firedamage"`
+	FunctionCommandLimit     int32 `nbt:"functioncommandlimit"`
+	HasBeenLoadedInCreative  bool  `nbt:"hasBeenLoadedInCreative"`
+	HasLockedBehaviourPack   bool  `nbt:"hasLockedBehaviorPack"`
+	HasLockedResourcePack    bool  `nbt:"hasLockedResourcePack"`
+	ImmutableWorld           bool  `nbt:"immutableWorld"`
+	// InvisibleArmor is the invisiblearmor game rule, new in 1.26.70: armour is hidden
+	// except for a few seconds after its wearer is hurt.
+	InvisibleArmor                         bool           `nbt:"invisiblearmor"`
 	IsCreatedInEditor                      bool           `nbt:"isCreatedInEditor"`
 	IsExportedFromEditor                   bool           `nbt:"isExportedFromEditor"`
 	IsFromLockedTemplate                   bool           `nbt:"isFromLockedTemplate"`
