@@ -7,7 +7,7 @@
   Helix's own world format, and BDS worlds read and written byte for byte
 </p>
 
-[![Minecraft](https://img.shields.io/badge/minecraft-v1.26.60_%7C_1.26.62_(Bedrock)-black)](https://feedback.minecraft.net/hc/en-us/sections/360001186971-Release-Changelogs)
+[![Minecraft](https://img.shields.io/badge/minecraft-v1.26.70_(Bedrock)-black)](https://feedback.minecraft.net/hc/en-us/sections/360001186971-Release-Changelogs)
 [![Go](https://img.shields.io/badge/go-1.26-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![License](https://img.shields.io/badge/license-noncommercial-orange)](LICENSE)
 [![Status](https://img.shields.io/badge/status-in_development-orange)](STATUS.md)
@@ -82,8 +82,8 @@ return it.Error()
 
 ## Supported versions
 
-Worlds are read and written as BDS 1.26.60 and 1.26.62 do. Chunks use chunk version 41 and sub chunk
-version 9, as Minecraft has written them since 1.26.52. Block states from older worlds are upgraded
+Worlds are read and written as BDS 1.26.70 does. Chunks use chunk version 42 and sub chunk
+version 9, checked against a world BDS 1.26.70.3 wrote. Block states from older worlds are upgraded
 up to 1.26.50.
 
 ## Roadmap
