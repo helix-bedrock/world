@@ -162,6 +162,8 @@ type Data struct {
 
 // FillDefault fills out d with all the default level.dat values.
 func (d *Data) FillDefault() {
+	// Game rules, storage version, spawn radius and tick range are what a fresh
+	// BDS 1.26.70.3 world has in its level.dat.
 	d.Abilities.AttackMobs = true
 	d.Abilities.AttackPlayers = true
 	d.Abilities.Build = true
@@ -218,15 +220,21 @@ func (d *Data) FillDefault() {
 	d.RandomTickSpeed = 1
 	d.RespawnBlocksExplode = true
 	d.SendCommandFeedback = true
-	d.ServerChunkTickRange = 6
+	d.ServerChunkTickRange = 4
 	d.ShowBorderEffect = true
 	d.ShowDeathMessages = true
 	d.ShowTags = true
 	d.SpawnMobs = true
-	d.SpawnRadius = 5
+	d.SpawnRadius = 10
 	d.SpawnY = math.MaxInt16
-	d.StorageVersion = 9
+	d.StorageVersion = 10
 	d.TNTExplodes = true
+	d.PlayersSleepingPercentage = 100
+	d.RecipesUnlock = true
+	d.ProjectilesCanBreakBlocks = true
+	d.ShowRecipeMessages = true
+	d.PlayerWaypoints = 1
+	d.UseMSAGamerTagsOnly = true
 	d.WorldVersion = 1
 	d.XBLBroadcastIntent = 3
 }
