@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/golang/snappy v1.0.0
-	github.com/helix-bedrock/protocol v0.0.0-20261208174218-443c370c8076
+	github.com/helix-bedrock/protocol v0.0.0-20261209024142-643f1cc6d024
 	github.com/klauspost/compress v1.20.3
 	github.com/onsi/ginkgo v1.16.5
 	github.com/onsi/gomega v1.44.0
