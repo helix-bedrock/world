@@ -16,6 +16,7 @@ import (
 	"github.com/helix-bedrock/world/hx"
 	"github.com/helix-bedrock/world/hx/store"
 	"github.com/helix-bedrock/world/lsm"
+	"github.com/helix-bedrock/world/mcdb"
 )
 
 func mustNBT(t *testing.T, v any) []byte {
@@ -104,6 +105,12 @@ func testBDSWorld(t *testing.T, dir string) {
 	put([]byte("~local_player"), mustNBT(t, map[string]any{"b": int32(2)}))
 	put([]byte("scoreboard"), []byte("board"))
 	put([]byte("VILLAGE_Overworld_x_INFO"), []byte("v"))
+	// POI keys as BDS 1.26.70 writes them (raw binary, not NBT).
+	put([]byte(mcdb.LevelKeyPOITypes), mcdb.AppendPOITypes(nil, []mcdb.POIType{{ID: 0, Name: "minecraft:toolsmith"}, {ID: 14, Name: "minecraft:home"}}))
+	for _, dim := range []mcdb.Dimension{mcdb.Overworld, mcdb.Nether} {
+		put([]byte(mcdb.LevelKeyPOIRegions(dim)), mcdb.AppendPOIRegionIndex(nil, []mcdb.POIRegionRef{{Key: mcdb.LevelKeyPOIRegion(dim, -1, 0), X: -1}}))
+		put([]byte(mcdb.LevelKeyPOIRegion(dim, -1, 0)), mcdb.AppendPOIRegion(nil, []mcdb.POI{mcdb.NewPOI(-3, 70, 5, -64, 14, 1), mcdb.NewPOI(-500, 64, 511, -64, 0, 1)}))
+	}
 	put(chunkKey(ow, 0x99), []byte("unknown tag")) // not a chunk tag: a level key
 	if err := db.Write(&b); err != nil {
 		t.Fatal(err)

@@ -74,14 +74,17 @@ Package-by-package map of the library. Not loaded into agent context; search it 
 - `convert`: BDS world <-> Helix world, lossless (`Import`, `Export`;
   `ExportWorld` exports a world a server has open, from a snapshot). Every
   key goes somewhere; sub chunks that would not re-encode to the same bytes
-  stay raw. `TestRoundTrip` covers every key family; `TestBDSWorld`
+  stay raw. `TestRoundTrip` covers every key family (POI keys included); `TestBDSWorld`
   (`HX_BDS_WORLD` = a BDS world folder) round-trips a real world and
   compares every key.
 - `chunk`: chunks, sub chunks, palettes and paletted storage; disk and network
   encoding; `Upgrader` for legacy (pre-1.13) IDs and old block states.
 - `blockupgrader`: applies pmmp's block upgrade schemas in `schemas/`.
 - `mcdb`: the world provider. Chunk tags and actor keys in `keys.go`, level
-  keys in `levelkeys.go`, chunk/entity/block entity storage in `db.go` (a
+  keys in `levelkeys.go`, the POI keys of 1.26.70 in `poi.go` (`poi_types`,
+  `poi.<dim>.regions` and `poi.<dim>.regions.<x>.<z>`: raw binary, kept and
+  converted as level keys like any other; decoders and encoders for tools,
+  `FuzzPOI`), chunk/entity/block entity storage in `db.go` (a
   chunk's keys are read with one prefix iterator, `chunkread.go`, so each
   LevelDB block is read once; loads of chunks over 1 MB share
   `Config.LoadBudget`, `loadgate.go`), the

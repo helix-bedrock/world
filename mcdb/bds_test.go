@@ -252,6 +252,20 @@ func TestLevelKeys(t *testing.T) {
 	if _, err := db.LoadLevel(LevelKeyScoreboard); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("deleted key: %v", err)
 	}
+	// POI keys are level keys like any other; "poi_types" has the length of
+	// a chunk key but no chunk tag.
+	for _, k := range []string{LevelKeyPOITypes, LevelKeyPOIRegions(Overworld), LevelKeyPOIRegion(End, -7, 2)} {
+		if err := db.StoreLevel(k, []byte(k)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n := 0
+	if err := db.ForEachLevel(LevelPrefixPOI, func(k string, v []byte) bool { n++; return k == string(v) }); err != nil || n != 2 {
+		t.Fatalf("%d POI keys: %v", n, err)
+	}
+	if v, err := db.LoadLevel(LevelKeyPOITypes); err != nil || string(v) != LevelKeyPOITypes {
+		t.Fatalf("poi_types: %q %v", v, err)
+	}
 	if err := db.StoreLevel("abcdefgh,", nil); err == nil {
 		t.Fatal("chunk-shaped key accepted")
 	}

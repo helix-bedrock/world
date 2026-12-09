@@ -56,8 +56,10 @@ package you touch and update it when behaviour changes.
 5. Unknown `level.dat` fields are kept and written back unchanged.
 6. Never import the engine or `helix-api`.
 7. The BDS side (`lsm`, `leveldb`, `mcdb`) is one-to-one with BDS (currently
-   1.26.60); Helix's own format (`hx`) must convert to and from it without
-   loss. For the BDS side: every key BDS writes,
+   1.26.70 for every key family in worlds it saved, POI keys included; the
+   `dump-storage-keys` map of keys read at boot is still from 1.26.60);
+   Helix's own format (`hx`) must convert to and from it without loss. For
+   the BDS side: every key BDS writes,
    its format and how BDS reads it. Check changes by round-tripping a world
    BDS saved (load every column, store it, compare every key byte for byte)
    and regenerate the key map with the `dump-storage-keys` skill on a new

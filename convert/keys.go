@@ -30,7 +30,9 @@ const tagSubChunk = '/'
 const tagData3D = '+'
 
 // maxDimension bounds the dimension IDs taken as chunk keys. Higher ones are
-// kept as level keys, which is just as lossless.
+// kept as level keys, which is just as lossless. Level keys of chunk key
+// length rely on this and on chunkTags: "poi_types" (9 bytes) ends in 's',
+// and "poi.0.regions" (13 bytes) reads as dimension "gion", far above it.
 const maxDimension = 1024
 
 // chunkTags are the chunk tags BDS 1.26.60 reads or writes (mcdb/keys.go),

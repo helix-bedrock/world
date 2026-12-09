@@ -332,3 +332,34 @@ func TestStagedLoad(t *testing.T) {
 		t.Fatalf("sign seen as %v", seen[sign])
 	}
 }
+
+// TestPOIKeys stores BDS's POI keys and reads them back after a reopen, by
+// key and by prefix.
+func TestPOIKeys(t *testing.T) {
+	dir := t.TempDir()
+	db := openTest(t, dir, newTestRegistry())
+	keys := map[string][]byte{
+		mcdb.LevelKeyPOITypes:                          mcdb.AppendPOITypes(nil, []mcdb.POIType{{ID: 14, Name: "minecraft:home"}}),
+		mcdb.LevelKeyPOIRegions(mcdb.Overworld):        mcdb.AppendPOIRegionIndex(nil, []mcdb.POIRegionRef{{Key: mcdb.LevelKeyPOIRegion(mcdb.Overworld, -1, -1), X: -1, Z: -1}}),
+		mcdb.LevelKeyPOIRegion(mcdb.Overworld, -1, -1): mcdb.AppendPOIRegion(nil, []mcdb.POI{mcdb.NewPOI(-1, 0, -1, -64, 14, 1)}),
+	}
+	for k, v := range keys {
+		if err := db.StoreLevel(k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db = openTest(t, dir, newTestRegistry())
+	defer func() { _ = db.Close() }()
+	for k, v := range keys {
+		if got, err := db.LoadLevel(k); err != nil || !bytes.Equal(got, v) {
+			t.Fatalf("%s: %x, %v", k, got, err)
+		}
+	}
+	n := 0
+	if err := db.ForEachLevel(mcdb.LevelPrefixPOI, func(string, []byte) bool { n++; return true }); err != nil || n != 2 {
+		t.Fatalf("%d keys under %q: %v", n, mcdb.LevelPrefixPOI, err)
+	}
+}
