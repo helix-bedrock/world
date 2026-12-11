@@ -97,5 +97,8 @@ Package-by-package map of the library. Not loaded into agent context; search it 
   encoded as the flush writes it), the chunk metadata in `meta.go`, height
   maps in `heightmap.go`, players in `player.go`, the `KV`/`WorldStore`/
   `PlayerStore` interfaces and plugin namespaces in `store.go`.
+  Saved structures in `structure.go` (`StructureTemplate`, the .mcstructure compound BDS
+  stores under `structuretemplate_<namespace:name>`; reads the zlib form too; no size limit,
+  memory is sized from the indices stored; `FuzzDecodeStructure`).
 - `mcdb/leveldat`: `level.dat` reading and writing.
 - `cube`: `Pos`, `Range` and `Face`, shared by the packages above.

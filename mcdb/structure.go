@@ -1,0 +1,304 @@
+package mcdb
+
+import (
+	"bytes"
+	"compress/zlib"
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+
+	"github.com/helix-bedrock/protocol/nbt"
+)
+
+// Saved structures as BDS 1.26.70 keeps them: the .mcstructure compound, little-endian NBT,
+// stored under LevelPrefixStructureTemplate + the structure's full name. Structure blocks and
+// /structure share them.
+
+// StructureNamespace is the namespace BDS gives a structure name typed without one.
+const StructureNamespace = "mystructure"
+
+// StructureVoid is the palette index of a cell the structure leaves alone: no block saved
+// there (structure void, or nothing on a layer).
+const StructureVoid = -1
+
+// ErrBadStructure is returned for a stored structure that is not a structure compound.
+var ErrBadStructure = errors.New("mcdb: bad structure template")
+
+// StructureTemplate is a saved structure. A cell's index is z + Size[2]*(y + Size[1]*x).
+type StructureTemplate struct {
+	// Size is the structure's size on each axis.
+	Size [3]int32
+	// Origin is where the structure's corner was in the world it was saved from.
+	Origin [3]int32
+	// Layers holds two palette indices per cell: layer 0 the block, layer 1 the extra block
+	// (water in a waterlogged block), StructureVoid for none.
+	Layers [2][]int32
+	// Palette is the block states the indices name, as {name, states, version} compounds.
+	Palette []map[string]any
+	// PositionData is per cell index: block_entity_data (the block entity's saved compound,
+	// its x, y, z those it had where it was saved) and tick_queue_data.
+	PositionData map[int32]map[string]any
+	// Entities are the saved entities, each as its chunk save, positions where they were.
+	Entities []map[string]any
+}
+
+// Cells is the number of cells in the structure.
+func (t *StructureTemplate) Cells() int {
+	return int(t.Size[0]) * int(t.Size[1]) * int(t.Size[2])
+}
+
+// Index is a cell's index.
+func (t *StructureTemplate) Index(x, y, z int32) int32 {
+	return z + t.Size[2]*(y+t.Size[1]*x)
+}
+
+// NewStructureTemplate is an empty structure of a size saved at origin: every cell void.
+func NewStructureTemplate(size, origin [3]int32) *StructureTemplate {
+	t := &StructureTemplate{Size: size, Origin: origin, PositionData: map[int32]map[string]any{}}
+	for l := range t.Layers {
+		t.Layers[l] = make([]int32, t.Cells())
+		for i := range t.Layers[l] {
+			t.Layers[l][i] = StructureVoid
+		}
+	}
+	return t
+}
+
+// StructureTemplateKey is the level key a structure is stored under. name must be full
+// (see StructureName).
+func StructureTemplateKey(name string) string { return LevelPrefixStructureTemplate + name }
+
+// StructureName is the full name of a structure as BDS names one: given without a namespace,
+// it is put in StructureNamespace.
+func StructureName(name string) string {
+	if strings.Contains(name, ":") {
+		return name
+	}
+	return StructureNamespace + ":" + name
+}
+
+// structureRoot is the stored compound, in BDS's order.
+type structureRoot struct {
+	FormatVersion int32         `nbt:"format_version"`
+	Size          []int32       `nbt:"size"`
+	Structure     structureBody `nbt:"structure"`
+	Origin        []int32       `nbt:"structure_world_origin"`
+}
+
+// structureBody is the structure compound.
+type structureBody struct {
+	BlockIndices [][]int32       `nbt:"block_indices"`
+	Entities     []any           `nbt:"entities"`
+	Palette      structurePalset `nbt:"palette"`
+}
+
+// structurePalset holds the default palette, the only one BDS writes.
+type structurePalset struct {
+	Default structurePalette `nbt:"default"`
+}
+
+// structurePalette is the block palette and per-cell data.
+type structurePalette struct {
+	BlockPalette      []any          `nbt:"block_palette"`
+	BlockPositionData map[string]any `nbt:"block_position_data"`
+}
+
+// Encode is the structure as BDS stores it.
+func (t *StructureTemplate) Encode() ([]byte, error) {
+	pos := make(map[string]any, len(t.PositionData))
+	for i, d := range t.PositionData {
+		pos[strconv.Itoa(int(i))] = d
+	}
+	pal := make([]any, len(t.Palette))
+	for i, p := range t.Palette {
+		pal[i] = p
+	}
+	ents := make([]any, len(t.Entities))
+	for i, e := range t.Entities {
+		ents[i] = e
+	}
+	root := structureRoot{
+		FormatVersion: 1,
+		Size:          t.Size[:],
+		Structure: structureBody{
+			BlockIndices: [][]int32{t.Layers[0], t.Layers[1]},
+			Entities:     ents,
+			Palette:      structurePalset{Default: structurePalette{BlockPalette: pal, BlockPositionData: pos}},
+		},
+		Origin: t.Origin[:],
+	}
+	return nbt.MarshalEncoding(root, nbt.LittleEndian)
+}
+
+// Compound is the structure as one NBT compound, as the client is sent it.
+func (t *StructureTemplate) Compound() (map[string]any, error) {
+	raw, err := t.Encode()
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]any
+	err = nbt.UnmarshalEncoding(raw, &m, nbt.LittleEndian)
+	return m, err
+}
+
+// DecodeStructureTemplate reads a stored structure, or an .mcstructure file's bytes: the
+// structure compound plain or, with compression 1, zlib-compressed.
+func DecodeStructureTemplate(raw []byte) (*StructureTemplate, error) {
+	var root map[string]any
+	if err := nbt.UnmarshalEncoding(raw, &root, nbt.LittleEndian); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrBadStructure, err)
+	}
+	return StructureFromCompound(root)
+}
+
+// StructureFromCompound reads a structure from its decoded compound.
+func StructureFromCompound(root map[string]any) (*StructureTemplate, error) {
+	size, ok := int3(root["size"])
+	if !ok || size[0] < 0 || size[1] < 0 || size[2] < 0 {
+		return nil, fmt.Errorf("%w: size", ErrBadStructure)
+	}
+	body, err := structureBodyOf(root)
+	if err != nil {
+		return nil, err
+	}
+	// No size limit here: the engine decides how big a structure may be. Memory is
+	// sized from the indices actually stored, never from the size alone, so a bad size
+	// cannot ask for more than the value holds.
+	cells := int64(size[0]) * int64(size[1]) * int64(size[2])
+	layers, _ := body["block_indices"].([]any)
+	var first []int32
+	if len(layers) > 0 {
+		first = int32s(layers[0])
+	}
+	if int64(len(first)) != cells {
+		return nil, fmt.Errorf("%w: %d block indices for %d cells", ErrBadStructure, len(first), cells)
+	}
+	t := &StructureTemplate{Size: size, PositionData: map[int32]map[string]any{}}
+	t.Origin, _ = int3(root["structure_world_origin"])
+	n := len(first)
+	t.Layers[0] = first
+	if len(layers) > 1 {
+		if idx := int32s(layers[1]); len(idx) == n {
+			t.Layers[1] = idx
+		}
+	}
+	if t.Layers[1] == nil {
+		t.Layers[1] = make([]int32, n)
+		for i := range t.Layers[1] {
+			t.Layers[1][i] = StructureVoid
+		}
+	}
+	pal, _ := body["palette"].(map[string]any)
+	def, _ := pal["default"].(map[string]any)
+	list, _ := def["block_palette"].([]any)
+	for _, v := range list {
+		m, _ := v.(map[string]any)
+		t.Palette = append(t.Palette, m)
+	}
+	pos, _ := def["block_position_data"].(map[string]any)
+	for k, v := range pos {
+		i, err := strconv.ParseInt(k, 10, 32)
+		d, ok := v.(map[string]any)
+		if err == nil && ok && i >= 0 && i < int64(n) {
+			t.PositionData[int32(i)] = d
+		}
+	}
+	ents, _ := body["entities"].([]any)
+	for _, v := range ents {
+		if m, ok := v.(map[string]any); ok {
+			t.Entities = append(t.Entities, m)
+		}
+	}
+	return t, nil
+}
+
+// structureBodyOf returns the structure compound: plain, or zlib-compressed little-endian
+// NBT in a byte array with compression 1 (BDS since 1.26.60).
+func structureBodyOf(root map[string]any) (map[string]any, error) {
+	comp, _ := root["compression"].(int32)
+	if comp == 0 {
+		st, ok := root["structure"].(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("%w: no structure compound", ErrBadStructure)
+		}
+		return st, nil
+	}
+	b, ok := root["structure"].([]byte)
+	if comp != 1 || !ok {
+		return nil, fmt.Errorf("%w: compression %d", ErrBadStructure, comp)
+	}
+	zr, err := zlib.NewReader(bytes.NewReader(b))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrBadStructure, err)
+	}
+	data, err := io.ReadAll(zr)
+	if cerr := zr.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: compressed structure", ErrBadStructure)
+	}
+	var st map[string]any
+	if err := nbt.UnmarshalEncoding(data, &st, nbt.LittleEndian); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrBadStructure, err)
+	}
+	return st, nil
+}
+
+// int3 reads a list of three ints.
+func int3(v any) ([3]int32, bool) {
+	l := int32s(v)
+	if len(l) != 3 {
+		return [3]int32{}, false
+	}
+	return [3]int32{l[0], l[1], l[2]}, true
+}
+
+// int32s reads a list of ints, as an int list or a list of int tags.
+func int32s(v any) []int32 {
+	switch l := v.(type) {
+	case []int32:
+		return l
+	case []any:
+		out := make([]int32, len(l))
+		for i, e := range l {
+			n, ok := e.(int32)
+			if !ok {
+				return nil
+			}
+			out[i] = n
+		}
+		return out
+	}
+	return nil
+}
+
+// LoadStructure reads the structure stored under a full name; ErrNotFound if there is none.
+func LoadStructure(s WorldStore, name string) (*StructureTemplate, error) {
+	raw, err := s.LoadLevel(StructureTemplateKey(name))
+	if err != nil {
+		return nil, err
+	}
+	return DecodeStructureTemplate(raw)
+}
+
+// StoreStructure stores a structure under a full name.
+func StoreStructure(s WorldStore, name string, t *StructureTemplate) error {
+	raw, err := t.Encode()
+	if err != nil {
+		return err
+	}
+	return s.StoreLevel(StructureTemplateKey(name), raw)
+}
+
+// StructureNames lists the full names of the stored structures, in key order.
+func StructureNames(s WorldStore) ([]string, error) {
+	var names []string
+	err := s.ForEachLevel(LevelPrefixStructureTemplate, func(key string, _ []byte) bool {
+		names = append(names, strings.TrimPrefix(key, LevelPrefixStructureTemplate))
+		return true
+	})
+	return names, err
+}
