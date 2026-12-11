@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/helix-bedrock/world/chunk"
+	"github.com/helix-bedrock/world/dbkey"
 	"github.com/helix-bedrock/world/hx"
 	"github.com/helix-bedrock/world/hx/store"
 	"github.com/helix-bedrock/world/mcdb"
@@ -174,7 +175,7 @@ func (db *DB) openLevelDat() error {
 
 // openMeta reads the chunk metadata dictionary.
 func (db *DB) openMeta() error {
-	b, err := db.w.Level(mcdb.LevelKeyChunkMetaData, nil)
+	b, err := db.w.Level(dbkey.ChunkMetaData, nil)
 	if errors.Is(err, hx.ErrNotFound) {
 		db.meta = mcdb.NewChunkMetaData()
 		return nil
@@ -280,7 +281,7 @@ func (db *DB) Flush() error {
 	}
 	db.mu.Lock()
 	if metaChanged {
-		db.round.PutLevel(mcdb.LevelKeyChunkMetaData, meta)
+		db.round.PutLevel(dbkey.ChunkMetaData, meta)
 	}
 	if db.round.Len() == 0 {
 		db.mu.Unlock()
@@ -400,7 +401,7 @@ func checkLevelKey(key string) error {
 	if key == "" {
 		return errors.New("hxdb: empty level key")
 	}
-	if key == mcdb.LevelKeyChunkMetaData {
+	if key == dbkey.ChunkMetaData {
 		return fmt.Errorf("hxdb: level key %q is kept by the world store", key)
 	}
 	return nil

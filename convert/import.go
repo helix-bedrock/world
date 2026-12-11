@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/helix-bedrock/protocol/nbt"
+	"github.com/helix-bedrock/world/dbkey"
 	"github.com/helix-bedrock/world/hx"
 	"github.com/helix-bedrock/world/hx/store"
 	"github.com/helix-bedrock/world/lsm"
@@ -182,10 +183,10 @@ func (im *importer) key(it *lsm.Iterator) error {
 		return nil
 	}
 	switch {
-	case bytes.HasPrefix(k, []byte(digpPrefix)), bytes.HasPrefix(k, []byte(actorPrefix)):
+	case bytes.HasPrefix(k, []byte(dbkey.ActorDigestPrefix)), bytes.HasPrefix(k, []byte(dbkey.ActorPrefix)):
 		// Read with their chunks; the ones no chunk took, after.
 		return nil
-	case bytes.HasPrefix(k, []byte(playerPrefix)):
+	case bytes.HasPrefix(k, []byte(dbkey.PlayerPrefix)):
 		im.r.PutPlayerRecord(string(k), it.Value())
 		im.prog.p.Bytes += int64(len(it.Value()))
 	default:
@@ -229,13 +230,13 @@ func (im *importer) chunk(keys []pendingKey) error {
 	for i := range keys {
 		pk := &keys[i]
 		switch {
-		case pk.tag == tagSubChunk:
+		case pk.tag == dbkey.TagSubChunk:
 			s, err := im.st.translate(pk.value, pk.sub)
 			if err != nil {
 				return fmt.Errorf("convert: chunk %v: %w", id, err)
 			}
 			t.Subs = append(t.Subs, s)
-		case pk.tag == tagData3D:
+		case pk.tag == dbkey.TagData3D:
 			t.Data3D = pk.value
 		case pk.tag == hx.TagBlockEntities:
 			if err := im.blockEntities(ow, pk.key); err != nil {
@@ -311,7 +312,7 @@ func (im *importer) entities(ow *hx.ObjectsWriter, id chunkID) (bool, error) {
 	ow.Digp()
 	for b := im.digp; len(b) > 0; b = b[hx.ActorIDLen:] {
 		aid := b[:hx.ActorIDLen]
-		data, err := im.db.Get(append([]byte(actorPrefix), aid...))
+		data, err := im.db.Get(append([]byte(dbkey.ActorPrefix), aid...))
 		if errors.Is(err, lsm.ErrNotFound) {
 			data = nil
 		} else if err != nil {
@@ -335,7 +336,7 @@ func (im *importer) entities(ow *hx.ObjectsWriter, id chunkID) (bool, error) {
 // orphans keeps, as level keys, digp lists of chunks with no other key and
 // entities no list took: lossless, and found by an export.
 func (im *importer) orphans() error {
-	for _, prefix := range [...]string{digpPrefix, actorPrefix} {
+	for _, prefix := range [...]string{dbkey.ActorDigestPrefix, dbkey.ActorPrefix} {
 		it, err := im.db.NewIterator([]byte(prefix))
 		if err != nil {
 			return fmt.Errorf("convert: %w", err)
@@ -365,11 +366,11 @@ func (im *importer) orphans() error {
 
 // taken reports whether a digp or actor key went into a chunk.
 func (im *importer) taken(prefix string, k []byte) bool {
-	if prefix == digpPrefix {
+	if prefix == dbkey.ActorDigestPrefix {
 		id, ok := parseDigpKey(k)
 		return ok && im.hasChunk(id) && im.digpWhole(id)
 	}
-	aid := k[len(actorPrefix):]
+	aid := k[len(dbkey.ActorPrefix):]
 	if len(aid) != hx.ActorIDLen {
 		return false
 	}

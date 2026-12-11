@@ -9,6 +9,7 @@ import (
 
 	"github.com/helix-bedrock/world/chunk"
 	"github.com/helix-bedrock/world/cube"
+	"github.com/helix-bedrock/world/dbkey"
 	"github.com/helix-bedrock/world/leveldb"
 	"github.com/helix-bedrock/world/leveldb/util"
 )
@@ -218,7 +219,7 @@ var (
 	_ PlayerStore = (*DB)(nil)
 )
 
-// LoadLevel returns the value of a level key, such as LevelKeyScoreboard.
+// LoadLevel returns the value of a level key, such as dbkey.Scoreboard.
 func (db *DB) LoadLevel(key string) ([]byte, error) {
 	v, err := db.buf.get([]byte(key))
 	if err != nil {
@@ -251,7 +252,7 @@ func (db *DB) DeleteLevel(key string) error {
 }
 
 // ForEachLevel calls fn for every key starting with prefix, as BDS scans
-// prefix families (LevelPrefixVillage, LevelPrefixTickingArea, ...) when a
+// prefix families (dbkey.VillagePrefix, dbkey.TickingAreaPrefix, ...) when a
 // world opens. Buffered writes are flushed first.
 func (db *DB) ForEachLevel(prefix string, fn func(key string, value []byte) bool) error {
 	if err := db.Flush(); err != nil {
@@ -274,7 +275,7 @@ var errChunkKey = errors.New("key has the shape of a chunk key")
 
 // checkLevelKey refuses keys the column iterator would take for chunk keys.
 func checkLevelKey(key string) error {
-	if n := len(key); n == 0 || ((n == 9 || n == 13) && (key[n-1] == keyVersion || key[n-1] == keyVersionOld)) {
+	if n := len(key); n == 0 || ((n == 9 || n == 13) && (key[n-1] == dbkey.TagVersion || key[n-1] == dbkey.TagVersionOld)) {
 		return fmt.Errorf("level key %q: %w", key, errChunkKey)
 	}
 	return nil

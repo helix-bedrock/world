@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/helix-bedrock/protocol/nbt"
+	"github.com/helix-bedrock/world/nbtkey"
 )
 
 // A container's items (a chest's, a barrel's, a hopper's...) can be kept out of its block
@@ -186,7 +187,6 @@ const LightMarker = "helix:light_items"
 var lightMarkerField = append(append([]byte{1, byte(len(LightMarker)), 0}, LightMarker...), 1)
 
 const (
-	itemsField     = "Items"
 	nbtTagList     = 9
 	nbtTagCompound = 10
 )
@@ -222,8 +222,8 @@ func (v view) WithItems(dim Dimension, pos ChunkPos, at LocalPos, shell []byte, 
 		return dst, err
 	}
 	dst = append(dst, nbtTagList)
-	dst = binary.LittleEndian.AppendUint16(dst, uint16(len(itemsField)))
-	dst = append(dst, itemsField...)
+	dst = binary.LittleEndian.AppendUint16(dst, uint16(len(nbtkey.Items)))
+	dst = append(dst, nbtkey.Items...)
 	dst = append(dst, nbtTagCompound)
 	dst = binary.LittleEndian.AppendUint32(dst, uint32(len(slots)))
 	for _, slot := range slots {
@@ -246,13 +246,13 @@ func (v view) ExpandBlockEntity(dim Dimension, pos ChunkPos, s Shell, sc *ItemSc
 	if err != nil {
 		return dst, fmt.Errorf("hx: block entity position: %w", err)
 	}
-	x, _ := m["x"].(int32)
-	y, _ := m["y"].(int32)
-	z, _ := m["z"].(int32)
+	x, _ := m[nbtkey.X].(int32)
+	y, _ := m[nbtkey.Y].(int32)
+	z, _ := m[nbtkey.Z].(int32)
 	return v.WithItems(dim, pos, Local(int(x), int(y), int(z)), *tmp, nil, sc, dst)
 }
 
-func notBlockPos(name string) bool { return name != "x" && name != "y" && name != "z" }
+func notBlockPos(name string) bool { return name != nbtkey.X && name != nbtkey.Y && name != nbtkey.Z }
 
 // compoundID is a block entity's id, or "".
 func compoundID(compound []byte) string {
@@ -260,8 +260,8 @@ func compoundID(compound []byte) string {
 	if err != nil {
 		return ""
 	}
-	id, _ := m["id"].(string)
+	id, _ := m[nbtkey.ID].(string)
 	return id
 }
 
-func notIDField(name string) bool { return name != "id" }
+func notIDField(name string) bool { return name != nbtkey.ID }

@@ -38,6 +38,7 @@ package you touch and update it when behaviour changes.
 - `chunk`, `blockupgrader`: chunk encoding, palettes, legacy and pmmp state upgrades.
 - `mcdb`, `mcdb/leveldat`: BDS-format world provider and `level.dat`.
 - `cube`: `Pos`, `Range`, `Face`.
+- `nbtkey`, `dbkey`: public NBT keys and block entity ids, and LevelDB keys; leaf packages, no imports.
 
 ## Invariants: do not break these
 

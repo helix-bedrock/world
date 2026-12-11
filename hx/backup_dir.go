@@ -14,6 +14,7 @@ import (
 
 	"github.com/helix-bedrock/protocol/nbt"
 	"github.com/helix-bedrock/world/hx/store"
+	"github.com/helix-bedrock/world/nbtkey"
 )
 
 const (
@@ -505,9 +506,9 @@ func (v view) blockEntityPlaces(dim Dimension, pos ChunkPos, dst []LocalPos) ([]
 		if err != nil {
 			return dst, fmt.Errorf("hx: block entity position: %w", err)
 		}
-		x, _ := m["x"].(int32)
-		y, _ := m["y"].(int32)
-		z, _ := m["z"].(int32)
+		x, _ := m[nbtkey.X].(int32)
+		y, _ := m[nbtkey.Y].(int32)
+		z, _ := m[nbtkey.Z].(int32)
 		at := Local(int(x), int(y), int(z))
 		if !slices.Contains(dst, at) {
 			dst = append(dst, at)

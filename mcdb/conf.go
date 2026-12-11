@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/helix-bedrock/world/chunk"
+	"github.com/helix-bedrock/world/dbkey"
 	"github.com/helix-bedrock/world/leveldb"
 	"github.com/helix-bedrock/world/leveldb/opt"
 	"github.com/helix-bedrock/world/mcdb/leveldat"
@@ -117,7 +118,7 @@ func (conf Config) Open(dir string) (*DB, error) {
 	db.kv = db.conf.KV
 	db.buf = newWriteBuffer(db.kv)
 	db.meta = newMetaDictionary()
-	if b, err := db.kv.Get([]byte(keyChunkMetaData)); err == nil {
+	if b, err := db.kv.Get([]byte(dbkey.ChunkMetaData)); err == nil {
 		meta, err := decodeMetaDictionary(b)
 		if err != nil {
 			// Keep what decoded; chunks pointing at the rest keep their hash.

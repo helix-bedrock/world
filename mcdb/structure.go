@@ -11,10 +11,12 @@ import (
 	"strings"
 
 	"github.com/helix-bedrock/protocol/nbt"
+	"github.com/helix-bedrock/world/dbkey"
+	"github.com/helix-bedrock/world/nbtkey"
 )
 
 // Saved structures as BDS 1.26.70 keeps them: the .mcstructure compound, little-endian NBT,
-// stored under LevelPrefixStructureTemplate + the structure's full name. Structure blocks and
+// stored under dbkey.StructureTemplatePrefix + the structure's full name. Structure blocks and
 // /structure share them.
 
 // StructureNamespace is the namespace BDS gives a structure name typed without one.
@@ -57,7 +59,7 @@ func (t *StructureTemplate) Blockless() bool {
 // structureEntities reads the saved entities of a structure compound.
 func structureEntities(body map[string]any) []map[string]any {
 	var out []map[string]any
-	ents, _ := body["entities"].([]any)
+	ents, _ := body[nbtkey.Entities].([]any)
 	for _, v := range ents {
 		if m, ok := v.(map[string]any); ok {
 			out = append(out, m)
@@ -90,7 +92,7 @@ func NewStructureTemplate(size, origin [3]int32) *StructureTemplate {
 
 // StructureTemplateKey is the level key a structure is stored under. name must be full
 // (see StructureName).
-func StructureTemplateKey(name string) string { return LevelPrefixStructureTemplate + name }
+func StructureTemplateKey(name string) string { return dbkey.StructureTemplatePrefix + name }
 
 // StructureName is the full name of a structure as BDS names one: given without a namespace,
 // it is put in StructureNamespace.
@@ -192,7 +194,7 @@ func DecodeStructureTemplate(raw []byte) (*StructureTemplate, error) {
 
 // StructureFromCompound reads a structure from its decoded compound.
 func StructureFromCompound(root map[string]any) (*StructureTemplate, error) {
-	size, ok := int3(root["size"])
+	size, ok := int3(root[nbtkey.Size])
 	if !ok || size[0] < 0 || size[1] < 0 || size[2] < 0 {
 		return nil, fmt.Errorf("%w: size", ErrBadStructure)
 	}
@@ -204,7 +206,7 @@ func StructureFromCompound(root map[string]any) (*StructureTemplate, error) {
 	// sized from the indices actually stored, never from the size alone, so a bad size
 	// cannot ask for more than the value holds.
 	cells := int64(size[0]) * int64(size[1]) * int64(size[2])
-	layers, _ := body["block_indices"].([]any)
+	layers, _ := body[nbtkey.BlockIndices].([]any)
 	var first []int32
 	if len(layers) > 0 {
 		first = int32s(layers[0])
@@ -212,7 +214,7 @@ func StructureFromCompound(root map[string]any) (*StructureTemplate, error) {
 	if len(first) == 0 && cells > 0 {
 		// Saved without blocks, as BDS writes it: no cells, so nothing is placed.
 		t := &StructureTemplate{Size: size, PositionData: map[int32]map[string]any{}}
-		t.Origin, _ = int3(root["structure_world_origin"])
+		t.Origin, _ = int3(root[nbtkey.StructureWorldOrigin])
 		t.Entities = structureEntities(body)
 		return t, nil
 	}
@@ -220,7 +222,7 @@ func StructureFromCompound(root map[string]any) (*StructureTemplate, error) {
 		return nil, fmt.Errorf("%w: %d block indices for %d cells", ErrBadStructure, len(first), cells)
 	}
 	t := &StructureTemplate{Size: size, PositionData: map[int32]map[string]any{}}
-	t.Origin, _ = int3(root["structure_world_origin"])
+	t.Origin, _ = int3(root[nbtkey.StructureWorldOrigin])
 	n := len(first)
 	t.Layers[0] = first
 	if len(layers) > 1 {
@@ -234,14 +236,14 @@ func StructureFromCompound(root map[string]any) (*StructureTemplate, error) {
 			t.Layers[1][i] = StructureVoid
 		}
 	}
-	pal, _ := body["palette"].(map[string]any)
-	def, _ := pal["default"].(map[string]any)
-	list, _ := def["block_palette"].([]any)
+	pal, _ := body[nbtkey.Palette].(map[string]any)
+	def, _ := pal[nbtkey.DefaultPalette].(map[string]any)
+	list, _ := def[nbtkey.BlockPalette].([]any)
 	for _, v := range list {
 		m, _ := v.(map[string]any)
 		t.Palette = append(t.Palette, m)
 	}
-	pos, _ := def["block_position_data"].(map[string]any)
+	pos, _ := def[nbtkey.BlockPositionData].(map[string]any)
 	for k, v := range pos {
 		i, err := strconv.ParseInt(k, 10, 32)
 		d, ok := v.(map[string]any)
@@ -258,13 +260,13 @@ func StructureFromCompound(root map[string]any) (*StructureTemplate, error) {
 func structureBodyOf(root map[string]any) (map[string]any, error) {
 	comp, _ := root["compression"].(int32)
 	if comp == 0 {
-		st, ok := root["structure"].(map[string]any)
+		st, ok := root[nbtkey.Structure].(map[string]any)
 		if !ok {
 			return nil, fmt.Errorf("%w: no structure compound", ErrBadStructure)
 		}
 		return st, nil
 	}
-	b, ok := root["structure"].([]byte)
+	b, ok := root[nbtkey.Structure].([]byte)
 	if comp != 1 || !ok {
 		return nil, fmt.Errorf("%w: compression %d", ErrBadStructure, comp)
 	}
@@ -335,8 +337,8 @@ func StoreStructure(s WorldStore, name string, t *StructureTemplate) error {
 // StructureNames lists the full names of the stored structures, in key order.
 func StructureNames(s WorldStore) ([]string, error) {
 	var names []string
-	err := s.ForEachLevel(LevelPrefixStructureTemplate, func(key string, _ []byte) bool {
-		names = append(names, strings.TrimPrefix(key, LevelPrefixStructureTemplate))
+	err := s.ForEachLevel(dbkey.StructureTemplatePrefix, func(key string, _ []byte) bool {
+		names = append(names, strings.TrimPrefix(key, dbkey.StructureTemplatePrefix))
 		return true
 	})
 	return names, err

@@ -102,3 +102,11 @@ Package-by-package map of the library. Not loaded into agent context; search it 
   memory is sized from the indices stored; `FuzzDecodeStructure`).
 - `mcdb/leveldat`: `level.dat` reading and writing.
 - `cube`: `Pos`, `Range` and `Face`, shared by the packages above.
+- `nbtkey`: the NBT keys of the save format (item stacks and their tag,
+  block entities, block states, actors, pending ticks, saved structures) and
+  the block entity ids, as documented public constants. Imports nothing, so
+  every Helix repo, the plugin API and the script API use the same names.
+- `dbkey`: the LevelDB keys of a BDS world: chunk key tags, per-object
+  prefixes (`actorprefix`, `digp`, `player_`), level keys and level key
+  prefixes, and the `db`/`CURRENT` files. Imports nothing; `mcdb`, `hx` and
+  `convert` use it.

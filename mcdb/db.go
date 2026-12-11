@@ -25,8 +25,10 @@ import (
 	"github.com/helix-bedrock/protocol/nbt"
 	"github.com/helix-bedrock/world/chunk"
 	"github.com/helix-bedrock/world/cube"
+	"github.com/helix-bedrock/world/dbkey"
 	"github.com/helix-bedrock/world/leveldb"
 	"github.com/helix-bedrock/world/mcdb/leveldat"
+	"github.com/helix-bedrock/world/nbtkey"
 )
 
 // DB reads and writes a Bedrock world: the LevelDB database in its db
@@ -102,7 +104,7 @@ func (db *DB) Flush() error {
 		db.conf.Log.Error("flush: " + err.Error())
 	} else if changed {
 		extra = &txn{}
-		extra.Put([]byte(keyChunkMetaData), b)
+		extra.Put([]byte(dbkey.ChunkMetaData), b)
 	}
 	if err := db.buf.flush(extra); err != nil {
 		if extra != nil {
@@ -139,7 +141,7 @@ func (db *DB) LoadColumn(pos ChunkPos, dim Dimension) (*chunk.Column, error) {
 const chunkVersion = 42
 
 // legacyEntitiesBelow is the chunk version below which BDS still migrates
-// entities from keyEntitiesOld.
+// entities from dbkey.TagEntitiesOld.
 const legacyEntitiesBelow = 40
 
 func (db *DB) column(k dbKey) (*chunk.Column, error) {
@@ -181,7 +183,7 @@ func (db *DB) column(k dbKey) (*chunk.Column, error) {
 	if err != nil {
 		return nil, fmt.Errorf("decode chunk data: %w", err)
 	}
-	legacy, err := rd.has(k.Sum(keyLegacyStates))
+	legacy, err := rd.has(k.Sum(dbkey.TagLegacyStates))
 	if err != nil {
 		return nil, fmt.Errorf("read legacy states: %w", err)
 	}
@@ -202,11 +204,11 @@ func (db *DB) column(k dbKey) (*chunk.Column, error) {
 		// Same as with entities, an ErrNotFound is fine here.
 		return nil, fmt.Errorf("read block entities: %w", err)
 	}
-	col.ScheduledBlocks, col.Tick, err = db.scheduledUpdates(rd, k, keyPendingScheduledTicks)
+	col.ScheduledBlocks, col.Tick, err = db.scheduledUpdates(rd, k, dbkey.TagPendingTicks)
 	if err != nil && !errors.Is(err, leveldb.ErrNotFound) {
 		return nil, fmt.Errorf("read scheduled updates: %w", err)
 	}
-	col.RandomTicks, col.RandomTick, err = db.scheduledUpdates(rd, k, keyRandomTicks)
+	col.RandomTicks, col.RandomTick, err = db.scheduledUpdates(rd, k, dbkey.TagRandomTicks)
 	if err != nil && !errors.Is(err, leveldb.ErrNotFound) {
 		return nil, fmt.Errorf("read random ticks: %w", err)
 	}
@@ -225,11 +227,11 @@ func (db *DB) column(k dbKey) (*chunk.Column, error) {
 }
 
 func (db *DB) version(rd *chunkReader, k dbKey) (byte, error) {
-	p, err := rd.get(k.Sum(keyVersion))
+	p, err := rd.get(k.Sum(dbkey.TagVersion))
 	if errors.Is(err, leveldb.ErrNotFound) {
-		// Although the version at `keyVersion` may not be found, there is
-		// another `keyVersionOld` where the version may be found.
-		if p, err = rd.get(k.Sum(keyVersionOld)); err != nil {
+		// Although the version at `dbkey.TagVersion` may not be found, there is
+		// another `dbkey.TagVersionOld` where the version may be found.
+		if p, err = rd.get(k.Sum(dbkey.TagVersionOld)); err != nil {
 			return 0, err
 		}
 	}
@@ -242,10 +244,10 @@ func (db *DB) version(rd *chunkReader, k dbKey) (byte, error) {
 	return p[0], nil
 }
 
-// finalisation reads keyFinalisation. Like BDS, a chunk without one is
+// finalisation reads dbkey.TagFinalisation. Like BDS, a chunk without one is
 // finished.
 func (db *DB) finalisation(rd *chunkReader, k dbKey) (chunk.Finalisation, error) {
-	p, err := rd.get(k.Sum(keyFinalisation))
+	p, err := rd.get(k.Sum(dbkey.TagFinalisation))
 	if errors.Is(err, leveldb.ErrNotFound) {
 		return chunk.DefaultFinalisation(), nil
 	}
@@ -258,11 +260,11 @@ func (db *DB) finalisation(rd *chunkReader, k dbKey) (chunk.Finalisation, error)
 	return chunk.Finalisation(int32(binary.LittleEndian.Uint32(p))), nil //nolint:gosec // raw int32 bits
 }
 
-// metaData reads keyMetaDataHash and keyBlendingData. Missing keys give
+// metaData reads dbkey.TagMetaDataHash and dbkey.TagBlendingData. Missing keys give
 // zero values: BDS infers metadata for such chunks.
 func (db *DB) metaData(rd *chunkReader, k dbKey) (uint64, []byte, error) {
 	var h uint64
-	p, err := rd.get(k.Sum(keyMetaDataHash))
+	p, err := rd.get(k.Sum(dbkey.TagMetaDataHash))
 	if err == nil {
 		if len(p) != 8 {
 			return 0, nil, fmt.Errorf("expected 8 hash bytes, got %v", len(p))
@@ -271,7 +273,7 @@ func (db *DB) metaData(rd *chunkReader, k dbKey) (uint64, []byte, error) {
 	} else if !errors.Is(err, leveldb.ErrNotFound) {
 		return 0, nil, err
 	}
-	blend, err := rd.get(k.Sum(keyBlendingData))
+	blend, err := rd.get(k.Sum(dbkey.TagBlendingData))
 	if errors.Is(err, leveldb.ErrNotFound) {
 		return h, nil, nil
 	}
@@ -282,7 +284,7 @@ func (db *DB) metaData(rd *chunkReader, k dbKey) (uint64, []byte, error) {
 }
 
 func (db *DB) biomes(rd *chunkReader, k dbKey) ([]byte, []int16, error) {
-	biomes, err := rd.get(k.Sum(key3DData))
+	biomes, err := rd.get(k.Sum(dbkey.TagData3D))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -300,7 +302,7 @@ func (db *DB) subChunks(rd *chunkReader, k dbKey) ([][]byte, error) {
 	var err error
 	for i := range sub {
 		y := uint8(i + (r[0] >> 4)) //nolint:gosec // sub chunk Y is stored as a raw byte
-		sub[i], err = rd.get(k.Sum(keySubChunkData, y))
+		sub[i], err = rd.get(k.Sum(dbkey.TagSubChunk, y))
 		if errors.Is(err, leveldb.ErrNotFound) {
 			// No sub chunk present at this Y level. We skip this one and move
 			// to the next, which might still be present.
@@ -314,7 +316,7 @@ func (db *DB) subChunks(rd *chunkReader, k dbKey) ([][]byte, error) {
 
 func (db *DB) entities(rd *chunkReader, k dbKey, ver byte) ([]chunk.Entity, error) {
 	// https://learn.microsoft.com/en-us/minecraft/creator/documents/actorstorage
-	ids, err := db.buf.get(append([]byte(keyEntityIdentifiers), index(k.pos, k.dim)...))
+	ids, err := db.buf.get(append([]byte(dbkey.ActorDigestPrefix), index(k.pos, k.dim)...))
 	if err != nil {
 		if errors.Is(err, leveldb.ErrNotFound) && ver < legacyEntitiesBelow {
 			// BDS only migrates the old entity key for old chunks.
@@ -349,7 +351,7 @@ func (db *DB) entities(rd *chunkReader, k dbKey, ver byte) ([]chunk.Entity, erro
 }
 
 func (db *DB) entitiesOld(rd *chunkReader, k dbKey) ([]chunk.Entity, error) {
-	data, err := rd.get(k.Sum(keyEntitiesOld))
+	data, err := rd.get(k.Sum(dbkey.TagEntitiesOld))
 	if err != nil {
 		return nil, err
 	}
@@ -363,7 +365,7 @@ func (db *DB) entitiesOld(rd *chunkReader, k dbKey) ([]chunk.Entity, error) {
 		if err := dec.Decode(&ent.Data); err != nil {
 			return nil, fmt.Errorf("decode entity nbt: %w", err)
 		}
-		ent.ID, ok = ent.Data["UniqueID"].(int64)
+		ent.ID, ok = ent.Data[nbtkey.UniqueID].(int64)
 		if !ok {
 			db.conf.Log.Error("missing unique ID field, generating random", "data", fmt.Sprint(ent.Data))
 			ent.ID = rand.Int64() //nolint:gosec // an entity ID, not a secret
@@ -456,12 +458,12 @@ func (db *DB) storeColumn(k dbKey, col *chunk.Column) error {
 		blending = blendingNone
 	}
 
-	t.Put(k.Sum(keyVersion), []byte{chunkVersion})
-	t.Put(k.Sum(keyMetaDataHash), binary.LittleEndian.AppendUint64(nil, hash))
-	t.Put(k.Sum(keyBlendingData), blending)
+	t.Put(k.Sum(dbkey.TagVersion), []byte{chunkVersion})
+	t.Put(k.Sum(dbkey.TagMetaDataHash), binary.LittleEndian.AppendUint64(nil, hash))
+	t.Put(k.Sum(dbkey.TagBlendingData), blending)
 	db.storeBiomes(t, k, col.Chunk, col.HeightMap, data.Biomes)
 	db.storeSubChunks(t, k, data.SubChunks, col.Chunk.Range())
-	t.Put(k.Sum(keyFinalisation), binary.LittleEndian.AppendUint32(nil, uint32(col.Finalisation))) //nolint:gosec // raw int32 bits
+	t.Put(k.Sum(dbkey.TagFinalisation), binary.LittleEndian.AppendUint32(nil, uint32(col.Finalisation))) //nolint:gosec // raw int32 bits
 	for _, tag := range legacyChunkTags {
 		t.Delete(k.Sum(tag))
 	}
@@ -473,8 +475,8 @@ func (db *DB) storeColumn(k dbKey, col *chunk.Column) error {
 			return fmt.Errorf("block entities: %w", err)
 		}
 	}
-	db.storeScheduledUpdates(t, k, keyPendingScheduledTicks, col.Tick, col.ScheduledBlocks)
-	db.storeScheduledUpdates(t, k, keyRandomTicks, col.RandomTick, col.RandomTicks)
+	db.storeScheduledUpdates(t, k, dbkey.TagPendingTicks, col.Tick, col.ScheduledBlocks)
+	db.storeScheduledUpdates(t, k, dbkey.TagRandomTicks, col.RandomTick, col.RandomTicks)
 
 	db.buf.apply(t)
 	return nil
@@ -485,12 +487,12 @@ const heightMapSize = 512
 
 func (db *DB) storeBiomes(t *txn, k dbKey, c *chunk.Chunk, saved []int16, biomes []byte) {
 	data := appendHeightMap(make([]byte, 0, heightMapSize+len(biomes)), c, saved, db.conf.Blocks)
-	t.Put(k.Sum(key3DData), append(data, biomes...))
+	t.Put(k.Sum(dbkey.TagData3D), append(data, biomes...))
 }
 
 func (db *DB) storeSubChunks(t *txn, k dbKey, subChunks [][]byte, r cube.Range) {
 	for i, sub := range subChunks {
-		key := k.Sum(keySubChunkData, byte(i+(r[0]>>4))) //nolint:gosec // sub chunk Y is stored as a raw byte
+		key := k.Sum(dbkey.TagSubChunk, byte(i+(r[0]>>4))) //nolint:gosec // sub chunk Y is stored as a raw byte
 		if len(sub) == 0 {
 			// No layers: the game stores nothing, so remove any
 			// sub chunk previously saved at this Y.
@@ -501,10 +503,10 @@ func (db *DB) storeSubChunks(t *txn, k dbKey, subChunks [][]byte, r cube.Range) 
 	}
 }
 
-// storeLegacyStates keeps keyLegacyStates while the chunk's derived states are still pending and removes
+// storeLegacyStates keeps dbkey.TagLegacyStates while the chunk's derived states are still pending and removes
 // it once they were recalculated, so a chunk saved with defaulted states is not mistaken for an upgraded one.
 func (db *DB) storeLegacyStates(t *txn, k dbKey, legacy bool) {
-	key := k.Sum(keyLegacyStates)
+	key := k.Sum(dbkey.TagLegacyStates)
 	if !legacy {
 		t.Delete(key)
 		return
@@ -516,7 +518,7 @@ func (db *DB) storeLegacyStates(t *txn, k dbKey, legacy bool) {
 // does), its digest version and one actorprefix record per entity, and
 // deletes the records of entities that left.
 func (db *DB) storeEntities(t *txn, k dbKey, entities []chunk.Entity) {
-	idsKey := append([]byte(keyEntityIdentifiers), index(k.pos, k.dim)...)
+	idsKey := append([]byte(dbkey.ActorDigestPrefix), index(k.pos, k.dim)...)
 
 	var previousIDs []int64
 	digpPrev, err := db.buf.get(idsKey)
@@ -532,7 +534,7 @@ func (db *DB) storeEntities(t *txn, k dbKey, entities []chunk.Entity) {
 	ids := make([]byte, 0, actorKeySize*len(entities))
 	newIDs := make([]int64, 0, len(entities))
 	for _, e := range entities {
-		e.Data["UniqueID"] = e.ID
+		e.Data[nbtkey.UniqueID] = e.ID
 		b, err := nbt.MarshalEncoding(e.Data, nbt.LittleEndian)
 		if err != nil {
 			db.conf.Log.Error("store entities: encode NBT: " + err.Error())
@@ -563,7 +565,7 @@ func (db *DB) storeEntities(t *txn, k dbKey, entities []chunk.Entity) {
 	}
 	db.owners.mu.Unlock()
 	t.Put(idsKey, ids)
-	t.Put(k.Sum(keyActorDigestVersion), []byte{0})
+	t.Put(k.Sum(dbkey.TagActorDigestVersion), []byte{0})
 }
 
 // storeScheduledUpdates writes a tick queue, or deletes it when empty, as
@@ -577,8 +579,8 @@ func (db *DB) storeScheduledUpdates(t *txn, k dbKey, tag byte, tick int64, updat
 	bpe := chunk.BlockPaletteEncoding{Blocks: db.conf.Blocks, Upgrader: db.conf.Upgrader}
 	for i, update := range updates {
 		list[i] = map[string]any{
-			"x": int32(update.Pos[0]), "y": int32(update.Pos[1]), "z": int32(update.Pos[2]), //nolint:gosec // block coordinates fit in int32
-			"time": update.Tick, "blockState": bpe.EncodeBlockState(update.Block),
+			nbtkey.X: int32(update.Pos[0]), nbtkey.Y: int32(update.Pos[1]), nbtkey.Z: int32(update.Pos[2]), //nolint:gosec // block coordinates fit in int32
+			nbtkey.Time: update.Tick, nbtkey.BlockState: bpe.EncodeBlockState(update.Block),
 		}
 	}
 	b, err := nbt.MarshalEncoding(scheduledUpdates{CurrentTick: int32(tick), TickList: list}, nbt.LittleEndian) //nolint:gosec // BDS stores the tick as int32
@@ -681,9 +683,9 @@ func index(position ChunkPos, dim Dimension) []byte {
 // blockPosFromNBT returns a position from the X, Y and Z components stored in the NBT data map passed. The
 // map is assumed to have an 'x', 'y' and 'z' key.
 func blockPosFromNBT(data map[string]any) cube.Pos {
-	x, _ := data["x"].(int32)
-	y, _ := data["y"].(int32)
-	z, _ := data["z"].(int32)
+	x, _ := data[nbtkey.X].(int32)
+	y, _ := data[nbtkey.Y].(int32)
+	z, _ := data[nbtkey.Z].(int32)
 	return cube.Pos{int(x), int(y), int(z)}
 }
 

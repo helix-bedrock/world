@@ -6,6 +6,7 @@ import (
 
 	"github.com/helix-bedrock/world/chunk"
 	"github.com/helix-bedrock/world/cube"
+	"github.com/helix-bedrock/world/dbkey"
 	"github.com/helix-bedrock/world/leveldb"
 )
 
@@ -217,7 +218,7 @@ func TestCorruptEntityIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	// An ID list that is not a multiple of 8 bytes used to crash loading.
-	key := append([]byte(keyEntityIdentifiers), index(ChunkPos{}, Overworld)...)
+	key := append([]byte(dbkey.ActorDigestPrefix), index(ChunkPos{}, Overworld)...)
 	if err := db.Flush(); err != nil {
 		t.Fatal(err)
 	}

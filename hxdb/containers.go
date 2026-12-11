@@ -11,6 +11,7 @@ import (
 	"github.com/helix-bedrock/world/cube"
 	"github.com/helix-bedrock/world/hx"
 	"github.com/helix-bedrock/world/mcdb"
+	"github.com/helix-bedrock/world/nbtkey"
 )
 
 // Containers are stored split (hx/slots.go): a block entity's Items list goes out as one
@@ -25,9 +26,6 @@ import (
 // compound for a reader that only needs counts.
 
 const (
-	itemsField = "Items"
-	itemTag    = "tag"
-	slotField  = "Slot"
 	// nbtRootHead is an encoded root compound's tag and empty name.
 	nbtRootHead = 3
 	// maxSplitSlots is the most slots a summary can list.
@@ -44,13 +42,13 @@ type slotItem struct {
 // has none or one the split cannot keep apart (no Slot byte, a slot twice).
 func splitItems(data map[string]any, dst []slotItem) ([]slotItem, bool) {
 	dst = dst[:0]
-	raw, ok := data[itemsField]
+	raw, ok := data[nbtkey.Items]
 	if !ok {
 		return dst, false
 	}
 	var seen [256]bool
 	add := func(m map[string]any) bool {
-		slot, ok := m[slotField].(uint8)
+		slot, ok := m[nbtkey.Slot].(uint8)
 		if !ok || seen[slot] {
 			return false
 		}
@@ -152,7 +150,7 @@ func (db *DB) splitOne(sc *splitScratch, dim hx.Dimension, pos hx.ChunkPos, be c
 	if _, light := be.Data[hx.LightMarker]; light && be.Raw == nil {
 		// Given back as read light: its stored slots are the real items, kept as they are.
 		rest := maps.Clone(be.Data)
-		delete(rest, itemsField)
+		delete(rest, nbtkey.Items)
 		delete(rest, hx.LightMarker)
 		return chunk.BlockEntity{Pos: be.Pos, Data: rest}, nil
 	}
@@ -174,9 +172,9 @@ func (db *DB) splitOne(sc *splitScratch, dim hx.Dimension, pos hx.ChunkPos, be c
 		}
 		sc.slotNums = append(sc.slotNums, it.slot)
 		light := it.item
-		if _, has := light[itemTag]; has {
+		if _, has := light[nbtkey.Tag]; has {
 			light = maps.Clone(light)
-			delete(light, itemTag)
+			delete(light, nbtkey.Tag)
 		}
 		sc.light = append(sc.light, light)
 	}
@@ -196,7 +194,7 @@ func (db *DB) splitOne(sc *splitScratch, dim hx.Dimension, pos hx.ChunkPos, be c
 		return be, err
 	}
 	rest := maps.Clone(be.Data)
-	delete(rest, itemsField)
+	delete(rest, nbtkey.Items)
 	return chunk.BlockEntity{Pos: be.Pos, Data: rest}, db.maybeCommitSide(sc)
 }
 
@@ -232,7 +230,7 @@ func (db *DB) putSlot(sc *splitScratch, dim hx.Dimension, pos hx.ChunkPos, at hx
 // encodeItemsField encodes the Items field (tag, name and list of compounds) of items.
 func encodeItemsField(enc *bytes.Buffer, items []any) ([]byte, error) {
 	enc.Reset()
-	if err := nbt.NewEncoderWithEncoding(enc, nbt.LittleEndian).Encode(map[string]any{itemsField: items}); err != nil {
+	if err := nbt.NewEncoderWithEncoding(enc, nbt.LittleEndian).Encode(map[string]any{nbtkey.Items: items}); err != nil {
 		return nil, err
 	}
 	b := enc.Bytes()

@@ -8,6 +8,7 @@ import (
 
 	"github.com/helix-bedrock/protocol/nbt"
 	"github.com/helix-bedrock/world/hx/store"
+	"github.com/helix-bedrock/world/nbtkey"
 )
 
 // Items held inside an item (a shulker box item's "Items") may live in their own record
@@ -34,13 +35,10 @@ const (
 	ItemsRefShown = "shown"
 	// PagesRefTag is the same for a book's "pages" list: the record holds the pages.
 	PagesRefTag = "helix:pages"
-	// itemsListTag and pagesListTag are the tags references stand for.
-	itemsListTag = "Items"
-	pagesListTag = "pages"
 )
 
 // refTags are the reference tags and the list tags each stands for.
-var refTags = [...][2]string{{ItemsRefTag, itemsListTag}, {PagesRefTag, pagesListTag}}
+var refTags = [...][2]string{{ItemsRefTag, nbtkey.Items}, {PagesRefTag, nbtkey.Pages}}
 
 // holdsRef reports whether b, NBT bytes, may hold a reference.
 func holdsRef(b []byte) bool {

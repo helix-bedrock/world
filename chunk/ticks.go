@@ -6,6 +6,7 @@ import (
 
 	"github.com/helix-bedrock/protocol/nbt"
 	"github.com/helix-bedrock/world/cube"
+	"github.com/helix-bedrock/world/nbtkey"
 )
 
 // MaxTicks is the most entries a valid saved tick queue of a chunk in a dimension of range r
@@ -22,15 +23,15 @@ func MaxTicks(r cube.Range) int {
 // chunk are left out, and at most MaxTicks are kept, so a file cannot make it use more memory
 // than a full chunk of ticks. Problems with single entries are logged on log, not returned.
 func DecodeTicks(data []byte, bpe BlockPaletteEncoding, pos [2]int32, r cube.Range, log *slog.Logger) ([]ScheduledBlockUpdate, int64, error) {
-	head, err := nbt.DecodeWithout(data, nbt.LittleEndian, func(name string) bool { return name == "tickList" })
+	head, err := nbt.DecodeWithout(data, nbt.LittleEndian, func(name string) bool { return name == nbtkey.TickList })
 	if err != nil {
 		return nil, 0, fmt.Errorf("read nbt: %w", err)
 	}
-	current, _ := head["currentTick"].(int32)
+	current, _ := head[nbtkey.CurrentTick].(int32)
 	limit := MaxTicks(r)
 	var updates []ScheduledBlockUpdate
 	outside, over := 0, false
-	err = nbt.EachListCompound(data, nbt.LittleEndian, "tickList", func(m map[string]any) bool {
+	err = nbt.EachListCompound(data, nbt.LittleEndian, nbtkey.TickList, func(m map[string]any) bool {
 		if len(updates) >= limit {
 			over = true
 			return false
@@ -40,13 +41,13 @@ func DecodeTicks(data []byte, bpe BlockPaletteEncoding, pos [2]int32, r cube.Ran
 			outside++
 			return true
 		}
-		bl, _ := m["blockState"].(map[string]any)
+		bl, _ := m[nbtkey.BlockState].(map[string]any)
 		block, err := bpe.DecodeBlockState(bl)
 		if err != nil {
 			log.Error("tick queue: decode block state: " + err.Error())
 			return true
 		}
-		t, _ := m["time"].(int64)
+		t, _ := m[nbtkey.Time].(int64)
 		updates = append(updates, ScheduledBlockUpdate{Pos: p, Block: block, Tick: t})
 		return true
 	})
@@ -61,8 +62,8 @@ func DecodeTicks(data []byte, bpe BlockPaletteEncoding, pos [2]int32, r cube.Ran
 
 // tickPos reads a tick's x, y and z.
 func tickPos(m map[string]any) cube.Pos {
-	x, _ := m["x"].(int32)
-	y, _ := m["y"].(int32)
-	z, _ := m["z"].(int32)
+	x, _ := m[nbtkey.X].(int32)
+	y, _ := m[nbtkey.Y].(int32)
+	z, _ := m[nbtkey.Z].(int32)
 	return cube.Pos{int(x), int(y), int(z)}
 }

@@ -9,6 +9,8 @@ import (
 	"github.com/helix-bedrock/protocol/nbt"
 	"github.com/helix-bedrock/world/chunk"
 	"github.com/helix-bedrock/world/cube"
+	"github.com/helix-bedrock/world/dbkey"
+	"github.com/helix-bedrock/world/nbtkey"
 )
 
 // A chunk's block entities are one value, as BDS stores them, and chests full of books make
@@ -97,7 +99,7 @@ func (db *DB) LoadBlockEntity(chunkPos ChunkPos, dim Dimension, pos cube.Pos) (m
 // blockEntityStream reads the chunk's block entity value, buffered or stored, as a stream
 // with its size.
 func (db *DB) blockEntityStream(k dbKey) (io.ReadCloser, int64, error) {
-	key := k.Sum(keyBlockEntities)
+	key := k.Sum(dbkey.TagBlockEntities)
 	if v, ok := db.buf.buffered(key); ok {
 		return v.open()
 	}
@@ -122,7 +124,7 @@ func (db *DB) kvStream(key []byte) (io.ReadCloser, int64, error) {
 // as it is written, so neither the stored value nor the new one is ever held whole; a
 // smaller one is put together in memory.
 func (db *DB) storeBlockEntities(t *txn, k dbKey, blockEntities []chunk.BlockEntity, keep []cube.Pos) error {
-	key := k.Sum(keyBlockEntities)
+	key := k.Sum(dbkey.TagBlockEntities)
 	if len(keep) == 0 && len(blockEntities) == 0 {
 		t.Delete(key)
 		return nil
@@ -170,7 +172,7 @@ func encodeBlockEntity(buf *bytes.Buffer, b chunk.BlockEntity) error {
 		buf.Write(b.Raw)
 		return nil
 	}
-	b.Data["x"], b.Data["y"], b.Data["z"] = int32(b.Pos[0]), int32(b.Pos[1]), int32(b.Pos[2]) //nolint:gosec // block coordinates fit in int32
+	b.Data[nbtkey.X], b.Data[nbtkey.Y], b.Data[nbtkey.Z] = int32(b.Pos[0]), int32(b.Pos[1]), int32(b.Pos[2]) //nolint:gosec // block coordinates fit in int32
 	return nbt.NewEncoderWithEncoding(buf, nbt.LittleEndian).Encode(b.Data)
 }
 
@@ -306,4 +308,4 @@ func rawBlockPos(c []byte) (cube.Pos, error) {
 }
 
 // notBlockPos is every tag name but a block entity's x, y and z.
-func notBlockPos(name string) bool { return name != "x" && name != "y" && name != "z" }
+func notBlockPos(name string) bool { return name != nbtkey.X && name != nbtkey.Y && name != nbtkey.Z }

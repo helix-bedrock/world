@@ -13,21 +13,9 @@ package convert
 import (
 	"encoding/binary"
 
+	"github.com/helix-bedrock/world/dbkey"
 	"github.com/helix-bedrock/world/hx"
 )
-
-// Key prefixes of BDS 1.26.70 that are not chunk keys.
-const (
-	digpPrefix   = "digp"
-	actorPrefix  = "actorprefix"
-	playerPrefix = "player_"
-)
-
-// tagSubChunk is the chunk tag of a sub chunk, followed by its Y index.
-const tagSubChunk = '/'
-
-// tagData3D holds the height map and 3D biomes.
-const tagData3D = '+'
 
 // maxDimension bounds the dimension IDs taken as chunk keys. Higher ones are
 // kept as level keys, which is just as lossless. Level keys of chunk key
@@ -71,11 +59,11 @@ func parseChunkKey(k []byte) (id chunkID, tag byte, sub int8, ok bool) {
 	tag = k[tagAt]
 	switch len(k) - tagAt {
 	case 1:
-		if tag == tagSubChunk || !chunkTags[tag] {
+		if tag == dbkey.TagSubChunk || !chunkTags[tag] {
 			return chunkID{}, 0, 0, false
 		}
 	case 2:
-		if tag != tagSubChunk {
+		if tag != dbkey.TagSubChunk {
 			return chunkID{}, 0, 0, false
 		}
 		sub = int8(k[tagAt+1]) //nolint:gosec // raw byte
@@ -100,12 +88,12 @@ func appendChunkPrefix(b []byte, id chunkID) []byte {
 
 // digpKey returns the digp key of a chunk.
 func digpKey(id chunkID) []byte {
-	return appendChunkPrefix([]byte(digpPrefix), id)
+	return appendChunkPrefix([]byte(dbkey.ActorDigestPrefix), id)
 }
 
 // parseDigpKey reads a digp key's chunk.
 func parseDigpKey(k []byte) (chunkID, bool) {
-	rest := k[len(digpPrefix):]
+	rest := k[len(dbkey.ActorDigestPrefix):]
 	if len(rest) != 8 && len(rest) != 12 {
 		return chunkID{}, false
 	}

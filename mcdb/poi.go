@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/helix-bedrock/world/dbkey"
 )
 
 // Points of interest (POIs): beds, job site blocks, bells, beehives and the
@@ -13,7 +15,7 @@ import (
 // per dimension. Worlds saved by BDS 1.26.70 have three kinds of keys for
 // them, all raw binary (not NBT), all matching BDS:
 //
-//   - LevelKeyPOITypes ("poi_types"): the POI type names and the IDs the
+//   - dbkey.POITypes ("poi_types"): the POI type names and the IDs the
 //     region records use for them in this world. Written to every world.
 //   - LevelKeyPOIRegions(dim) ("poi.<dim>.regions"): the index of a
 //     dimension's regions: each region's key and its X and Z.
@@ -25,12 +27,6 @@ import (
 // lengths are unsigned varints, numbers little endian. The world provider
 // keeps these keys as it keeps every level key; the decoders below are for
 // tools and for a later POI system.
-const (
-	// LevelKeyPOITypes holds the world's POI type table (DecodePOITypes).
-	LevelKeyPOITypes = "poi_types"
-	// LevelPrefixPOI starts every POI region index and region key.
-	LevelPrefixPOI = "poi."
-)
 
 // POIRegionShift turns a block X or Z into a POI region X or Z (>> 9).
 const POIRegionShift = 9
@@ -38,7 +34,7 @@ const POIRegionShift = 9
 // LevelKeyPOIRegions returns the key of a dimension's POI region index
 // (DecodePOIRegionIndex).
 func LevelKeyPOIRegions(dim Dimension) string {
-	return LevelPrefixPOI + strconv.Itoa(int(dim)) + ".regions"
+	return dbkey.POIPrefix + strconv.Itoa(int(dim)) + ".regions"
 }
 
 // LevelKeyPOIRegion returns the key of a POI region (DecodePOIRegion).
@@ -49,7 +45,7 @@ func LevelKeyPOIRegion(dim Dimension, x, z int32) string {
 // ParsePOIRegionKey reads a key made by LevelKeyPOIRegion. It returns false
 // for any other key, a region index key included.
 func ParsePOIRegionKey(key string) (dim Dimension, x, z int32, ok bool) {
-	rest, found := strings.CutPrefix(key, LevelPrefixPOI)
+	rest, found := strings.CutPrefix(key, dbkey.POIPrefix)
 	if !found {
 		return 0, 0, 0, false
 	}
@@ -84,7 +80,7 @@ type POIType struct {
 	Name string
 }
 
-// DecodePOITypes reads a LevelKeyPOITypes value: a count, then per type its
+// DecodePOITypes reads a dbkey.POITypes value: a count, then per type its
 // ID (uint16) and name (length-prefixed).
 func DecodePOITypes(b []byte) ([]POIType, error) {
 	n, b, err := poiCount(b, 3)

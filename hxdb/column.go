@@ -13,6 +13,7 @@ import (
 	"github.com/helix-bedrock/world/cube"
 	"github.com/helix-bedrock/world/hx"
 	"github.com/helix-bedrock/world/mcdb"
+	"github.com/helix-bedrock/world/nbtkey"
 )
 
 // BDS 1.26.70 chunk key tags this provider reads or writes; the bytes are
@@ -254,7 +255,7 @@ func (db *DB) legacyEntities(data []byte) ([]chunk.Entity, error) {
 		if err := dec.Decode(&ent.Data); err != nil {
 			return nil, fmt.Errorf("legacy entities: %w", err)
 		}
-		id, ok := ent.Data["UniqueID"].(int64)
+		id, ok := ent.Data[nbtkey.UniqueID].(int64)
 		if !ok {
 			id = rand.Int64() //nolint:gosec // an entity ID, not a secret
 		}
@@ -285,8 +286,8 @@ func (db *DB) encodeTicks(tick int64, updates []chunk.ScheduledBlockUpdate) ([]b
 	bpe := chunk.BlockPaletteEncoding{Blocks: db.conf.Blocks, Upgrader: db.conf.Upgrader}
 	for i, u := range updates {
 		list[i] = map[string]any{
-			"x": int32(u.Pos[0]), "y": int32(u.Pos[1]), "z": int32(u.Pos[2]), //nolint:gosec // block coordinates fit in int32
-			"time": u.Tick, "blockState": bpe.EncodeBlockState(u.Block),
+			nbtkey.X: int32(u.Pos[0]), nbtkey.Y: int32(u.Pos[1]), nbtkey.Z: int32(u.Pos[2]), //nolint:gosec // block coordinates fit in int32
+			nbtkey.Time: u.Tick, nbtkey.BlockState: bpe.EncodeBlockState(u.Block),
 		}
 	}
 	return nbt.MarshalEncoding(ticks{CurrentTick: int32(tick), TickList: list}, nbt.LittleEndian) //nolint:gosec // BDS stores the tick as int32
@@ -294,9 +295,9 @@ func (db *DB) encodeTicks(tick int64, updates []chunk.ScheduledBlockUpdate) ([]b
 
 // blockPosFromNBT reads a block entity's or tick's x, y and z.
 func blockPosFromNBT(m map[string]any) cube.Pos {
-	x, _ := m["x"].(int32)
-	y, _ := m["y"].(int32)
-	z, _ := m["z"].(int32)
+	x, _ := m[nbtkey.X].(int32)
+	y, _ := m[nbtkey.Y].(int32)
+	z, _ := m[nbtkey.Z].(int32)
 	return cube.Pos{int(x), int(y), int(z)}
 }
 
@@ -469,7 +470,7 @@ func shellPos(sh hx.Shell) (cube.Pos, error) {
 }
 
 // notBlockPos is every tag name but a block entity's x, y and z.
-func notBlockPos(name string) bool { return name != "x" && name != "y" && name != "z" }
+func notBlockPos(name string) bool { return name != nbtkey.X && name != nbtkey.Y && name != nbtkey.Z }
 
 func (db *DB) putBlockEntity(s *scratch, ow *hx.ObjectsWriter, be chunk.BlockEntity) error {
 	if be.Raw != nil {
@@ -486,7 +487,7 @@ func (db *DB) putEntity(s *scratch, ow *hx.ObjectsWriter, e chunk.Entity) error 
 	if e.Data == nil {
 		e.Data = map[string]any{}
 	}
-	e.Data["UniqueID"] = e.ID
+	e.Data[nbtkey.UniqueID] = e.ID
 	s.enc.Reset()
 	if err := nbt.NewEncoderWithEncoding(&s.enc, nbt.LittleEndian).Encode(e.Data); err != nil {
 		return err

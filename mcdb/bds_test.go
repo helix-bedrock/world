@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/helix-bedrock/world/chunk"
+	"github.com/helix-bedrock/world/dbkey"
 	"github.com/helix-bedrock/world/leveldb"
 )
 
@@ -91,7 +92,7 @@ func TestStoredKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Nothing reaches LevelDB before a flush, but reads see it.
-	if _, err := db.kv.Get(k.Sum(keyVersion)); !errors.Is(err, leveldb.ErrNotFound) {
+	if _, err := db.kv.Get(k.Sum(dbkey.TagVersion)); !errors.Is(err, leveldb.ErrNotFound) {
 		t.Fatalf("written before flush: %v", err)
 	}
 	if _, err := db.LoadColumn(k.pos, k.dim); err != nil {
@@ -102,11 +103,11 @@ func TestStoredKeys(t *testing.T) {
 	}
 
 	want := map[byte][]byte{
-		keyVersion:            {42},
-		keyMetaDataHash:       binary.LittleEndian.AppendUint64(nil, 0x73c0b1e56238b2e2),
-		keyBlendingData:       {0, 11},
-		keyFinalisation:       {2, 0, 0, 0},
-		keyActorDigestVersion: {0},
+		dbkey.TagVersion:            {42},
+		dbkey.TagMetaDataHash:       binary.LittleEndian.AppendUint64(nil, 0x73c0b1e56238b2e2),
+		dbkey.TagBlendingData:       {0, 11},
+		dbkey.TagFinalisation:       {2, 0, 0, 0},
+		dbkey.TagActorDigestVersion: {0},
 	}
 	for tag, v := range want {
 		got, err := db.kv.Get(k.Sum(tag))
@@ -114,16 +115,16 @@ func TestStoredKeys(t *testing.T) {
 			t.Errorf("tag %q: %x, %v; want %x", tag, got, err, v)
 		}
 	}
-	for _, tag := range []byte{keyBlockEntities, keyLegacyStates} {
+	for _, tag := range []byte{dbkey.TagBlockEntities, dbkey.TagLegacyStates} {
 		if _, err := db.kv.Get(k.Sum(tag)); !errors.Is(err, leveldb.ErrNotFound) {
 			t.Errorf("tag %q written", tag)
 		}
 	}
 	// BDS keeps an empty digp record for a chunk without entities.
-	if v, err := db.kv.Get(append([]byte(keyEntityIdentifiers), index(k.pos, k.dim)...)); err != nil || len(v) != 0 {
+	if v, err := db.kv.Get(append([]byte(dbkey.ActorDigestPrefix), index(k.pos, k.dim)...)); err != nil || len(v) != 0 {
 		t.Errorf("digp: %x, %v", v, err)
 	}
-	if _, err := db.kv.Get([]byte(keyChunkMetaData)); err != nil {
+	if _, err := db.kv.Get([]byte(dbkey.ChunkMetaData)); err != nil {
 		t.Errorf("metadata dictionary: %v", err)
 	}
 }
@@ -172,7 +173,7 @@ func TestExtraTags(t *testing.T) {
 	db := openTest(t, t.TempDir())
 	defer func() { _ = db.Close() }()
 	col := testColumn(Overworld, 0)
-	col.Extra = map[byte][]byte{keyBorderBlocks: {1, 2, 3}, keyTag3C: {4, 0, 0, 0}, keyVersion: {9}}
+	col.Extra = map[byte][]byte{dbkey.TagBorderBlocks: {1, 2, 3}, dbkey.Tag3C: {4, 0, 0, 0}, dbkey.TagVersion: {9}}
 	if err := db.StoreColumn(ChunkPos{}, Overworld, col); err != nil {
 		t.Fatal(err)
 	}
@@ -180,10 +181,10 @@ func TestExtraTags(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(got.Extra[keyBorderBlocks], []byte{1, 2, 3}) || len(got.Extra[keyTag3C]) != 4 {
+	if !bytes.Equal(got.Extra[dbkey.TagBorderBlocks], []byte{1, 2, 3}) || len(got.Extra[dbkey.Tag3C]) != 4 {
 		t.Fatalf("extra: %v", got.Extra)
 	}
-	if _, ok := got.Extra[keyVersion]; ok {
+	if _, ok := got.Extra[dbkey.TagVersion]; ok {
 		t.Fatal("a decoded tag went through Extra")
 	}
 	// Border blocks are deleted once gone; the unknown int32 is left alone.
@@ -192,10 +193,10 @@ func TestExtraTags(t *testing.T) {
 		t.Fatal(err)
 	}
 	k := dbKey{}
-	if ok, _ := db.buf.has(k.Sum(keyBorderBlocks)); ok {
+	if ok, _ := db.buf.has(k.Sum(dbkey.TagBorderBlocks)); ok {
 		t.Fatal("border blocks not deleted")
 	}
-	if ok, _ := db.buf.has(k.Sum(keyTag3C)); !ok {
+	if ok, _ := db.buf.has(k.Sum(dbkey.Tag3C)); !ok {
 		t.Fatal("unknown tag deleted")
 	}
 }
@@ -240,30 +241,30 @@ func TestPlayers(t *testing.T) {
 func TestLevelKeys(t *testing.T) {
 	db := openTest(t, t.TempDir())
 	defer func() { _ = db.Close() }()
-	if err := db.StoreLevel(LevelKeyScoreboard, []byte{1}); err != nil {
+	if err := db.StoreLevel(dbkey.Scoreboard, []byte{1}); err != nil {
 		t.Fatal(err)
 	}
-	if v, err := db.LoadLevel(LevelKeyScoreboard); err != nil || !bytes.Equal(v, []byte{1}) {
+	if v, err := db.LoadLevel(dbkey.Scoreboard); err != nil || !bytes.Equal(v, []byte{1}) {
 		t.Fatalf("load: %x %v", v, err)
 	}
-	if err := db.DeleteLevel(LevelKeyScoreboard); err != nil {
+	if err := db.DeleteLevel(dbkey.Scoreboard); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.LoadLevel(LevelKeyScoreboard); !errors.Is(err, ErrNotFound) {
+	if _, err := db.LoadLevel(dbkey.Scoreboard); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("deleted key: %v", err)
 	}
 	// POI keys are level keys like any other; "poi_types" has the length of
 	// a chunk key but no chunk tag.
-	for _, k := range []string{LevelKeyPOITypes, LevelKeyPOIRegions(Overworld), LevelKeyPOIRegion(End, -7, 2)} {
+	for _, k := range []string{dbkey.POITypes, LevelKeyPOIRegions(Overworld), LevelKeyPOIRegion(End, -7, 2)} {
 		if err := db.StoreLevel(k, []byte(k)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	n := 0
-	if err := db.ForEachLevel(LevelPrefixPOI, func(k string, v []byte) bool { n++; return k == string(v) }); err != nil || n != 2 {
+	if err := db.ForEachLevel(dbkey.POIPrefix, func(k string, v []byte) bool { n++; return k == string(v) }); err != nil || n != 2 {
 		t.Fatalf("%d POI keys: %v", n, err)
 	}
-	if v, err := db.LoadLevel(LevelKeyPOITypes); err != nil || string(v) != LevelKeyPOITypes {
+	if v, err := db.LoadLevel(dbkey.POITypes); err != nil || string(v) != dbkey.POITypes {
 		t.Fatalf("poi_types: %q %v", v, err)
 	}
 	if err := db.StoreLevel("abcdefgh,", nil); err == nil {
@@ -295,7 +296,7 @@ func TestNoBlocks(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	if err := db.StoreLevel(LevelKeyScoreboard, []byte{1}); err != nil {
+	if err := db.StoreLevel(dbkey.Scoreboard, []byte{1}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.StorePlayer(PlayerIDs{SelfSignedID: "a"}, map[string]any{"Pos": []any{float32(1)}}); err != nil {

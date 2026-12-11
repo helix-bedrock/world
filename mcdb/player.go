@@ -6,15 +6,12 @@ import (
 	"fmt"
 
 	"github.com/helix-bedrock/protocol/nbt"
+	"github.com/helix-bedrock/world/dbkey"
 )
 
 // Player keys, as BDS 1.26.60 writes them: player_<id> lookup records, one
 // per login ID, all pointing at the player_server_<uuid> record that holds
 // the player's data. The server UUID is random, not a login ID.
-const (
-	playerLookupPrefix = "player_"
-	playerServerPrefix = "player_server_"
-)
 
 // playerLookup is a player_<id> record. Fields are in the sorted order BDS
 // writes them.
@@ -63,7 +60,7 @@ func (db *DB) StorePlayer(ids PlayerIDs, data map[string]any) error {
 			if err != nil {
 				return fmt.Errorf("store player: %w", err)
 			}
-			look.ServerID = playerServerPrefix + id
+			look.ServerID = dbkey.PlayerServerPrefix + id
 		}
 		look.MsaID, look.SelfSignedID = ids.MsaID, ids.SelfSignedID
 		b, err := nbt.MarshalEncoding(look, nbt.LittleEndian)
@@ -72,7 +69,7 @@ func (db *DB) StorePlayer(ids PlayerIDs, data map[string]any) error {
 		}
 		for _, id := range [...]string{ids.MsaID, ids.SelfSignedID} {
 			if id != "" {
-				t.Put([]byte(playerLookupPrefix+id), b)
+				t.Put([]byte(dbkey.PlayerPrefix+id), b)
 			}
 		}
 	}
@@ -91,7 +88,7 @@ func (db *DB) playerLookup(ids PlayerIDs) (playerLookup, bool, error) {
 		if id == "" {
 			continue
 		}
-		b, err := db.buf.get([]byte(playerLookupPrefix + id))
+		b, err := db.buf.get([]byte(dbkey.PlayerPrefix + id))
 		if errors.Is(err, ErrNotFound) {
 			continue
 		}
@@ -102,7 +99,7 @@ func (db *DB) playerLookup(ids PlayerIDs) (playerLookup, bool, error) {
 		if err := nbt.UnmarshalEncoding(b, &look, nbt.LittleEndian); err != nil {
 			return playerLookup{}, false, fmt.Errorf("player lookup %v: %w", id, err)
 		}
-		if len(look.ServerID) <= len(playerServerPrefix) {
+		if len(look.ServerID) <= len(dbkey.PlayerServerPrefix) {
 			return playerLookup{}, false, fmt.Errorf("player lookup %v: bad server ID %q", id, look.ServerID)
 		}
 		return look, true, nil

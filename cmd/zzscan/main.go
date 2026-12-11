@@ -8,6 +8,8 @@ import (
 	"sort"
 	"time"
 
+	"github.com/helix-bedrock/world/dbkey"
+
 	"github.com/helix-bedrock/world/leveldb"
 	"github.com/helix-bedrock/world/leveldb/opt"
 	"github.com/helix-bedrock/world/leveldb/util"
@@ -20,7 +22,7 @@ func main() {
 		return
 	}
 	defer func() { _ = db.Close() }()
-	it := db.NewIterator(util.BytesPrefix([]byte("actorprefix")), nil)
+	it := db.NewIterator(util.BytesPrefix([]byte(dbkey.ActorPrefix)), nil)
 	var sizes []int
 	total := 0
 	for it.Next() {
@@ -41,7 +43,7 @@ func main() {
 	}
 	fmt.Println("over 100 KB:", big)
 	// digp records: ids per chunk
-	it = db.NewIterator(util.BytesPrefix([]byte("digp")), nil)
+	it = db.NewIterator(util.BytesPrefix([]byte(dbkey.ActorDigestPrefix)), nil)
 	maxIDs, n := 0, 0
 	var busiest []byte
 	for it.Next() {
@@ -57,7 +59,7 @@ func main() {
 	start := time.Now()
 	got := 0
 	for i := 0; i+8 <= len(busiest); i += 8 {
-		v, err := db.Get(append([]byte("actorprefix"), busiest[i:i+8]...), nil)
+		v, err := db.Get(append([]byte(dbkey.ActorPrefix), busiest[i:i+8]...), nil)
 		if err == nil {
 			got += len(v)
 		}

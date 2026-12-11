@@ -10,6 +10,7 @@ import (
 	"github.com/helix-bedrock/protocol/nbt"
 	"github.com/helix-bedrock/world/chunk"
 	"github.com/helix-bedrock/world/hx/store"
+	"github.com/helix-bedrock/world/nbtkey"
 )
 
 // BlocksFile is the record store file holding a world's block table.
@@ -223,10 +224,10 @@ func (t *BlockTable) resolve(state []byte) (rid uint32, flags uint8) {
 		return 0, 0
 	}
 	flags = flagResolved
-	if v, _ := m["version"].(int32); v < chunk.CurrentBlockVersion {
+	if v, _ := m[nbtkey.Version].(int32); v < chunk.CurrentBlockVersion {
 		flags |= flagLegacy
 	}
-	if name, _ := m["name"].(string); t.hasUnknown && rid == t.unknown && name != unknownName {
+	if name, _ := m[nbtkey.BlockName].(string); t.hasUnknown && rid == t.unknown && name != unknownName {
 		flags |= flagKept
 	}
 	return rid, flags

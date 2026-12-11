@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/helix-bedrock/protocol/nbt"
+	"github.com/helix-bedrock/world/dbkey"
 	"github.com/helix-bedrock/world/hx/store"
 )
 
@@ -13,10 +14,6 @@ import (
 // player_<id> lookup records, one per login ID, all pointing at the
 // player_server_<uuid> record that holds the player's data (LE NBT). The
 // server UUID is random, not a login ID. Same layout as mcdb's.
-const (
-	playerLookupPrefix = "player_"
-	playerServerPrefix = "player_server_"
-)
 
 // PlayerIDs are the IDs a player logs in with.
 type PlayerIDs struct {
@@ -90,7 +87,7 @@ func (r *Round) putLookup(ids PlayerIDs, look *playerLookup, known bool) error {
 		if err != nil {
 			return fmt.Errorf("hx: store player: %w", err)
 		}
-		look.ServerID = playerServerPrefix + id
+		look.ServerID = dbkey.PlayerServerPrefix + id
 	}
 	look.MsaID, look.SelfSignedID = ids.MsaID, ids.SelfSignedID
 	b, err := nbt.MarshalEncoding(*look, nbt.LittleEndian)
@@ -99,7 +96,7 @@ func (r *Round) putLookup(ids PlayerIDs, look *playerLookup, known bool) error {
 	}
 	for _, id := range [...]string{ids.MsaID, ids.SelfSignedID} {
 		if id != "" {
-			r.b.Put(r.w.players, KindPlayer, []byte(playerLookupPrefix+id), b)
+			r.b.Put(r.w.players, KindPlayer, []byte(dbkey.PlayerPrefix+id), b)
 		}
 	}
 	if r.newPlayers == nil {
@@ -115,7 +112,7 @@ func (v view) playerLookup(ids PlayerIDs) (playerLookup, bool, error) {
 		if id == "" {
 			continue
 		}
-		b, err := v.get(v.w.players, []byte(playerLookupPrefix+id), nil)
+		b, err := v.get(v.w.players, []byte(dbkey.PlayerPrefix+id), nil)
 		if errors.Is(err, store.ErrNotFound) {
 			continue
 		}
@@ -126,7 +123,7 @@ func (v view) playerLookup(ids PlayerIDs) (playerLookup, bool, error) {
 		if err := nbt.UnmarshalEncoding(b, &look, nbt.LittleEndian); err != nil {
 			return playerLookup{}, false, fmt.Errorf("hx: player lookup %v: %w", id, err)
 		}
-		if len(look.ServerID) <= len(playerServerPrefix) {
+		if len(look.ServerID) <= len(dbkey.PlayerServerPrefix) {
 			return playerLookup{}, false, fmt.Errorf("hx: player lookup %v: bad server ID %q", id, look.ServerID)
 		}
 		return look, true, nil

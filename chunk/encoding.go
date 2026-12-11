@@ -11,6 +11,7 @@ import (
 	"github.com/helix-bedrock/protocol"
 	"github.com/helix-bedrock/protocol/nbt"
 	"github.com/helix-bedrock/world/blockupgrader"
+	"github.com/helix-bedrock/world/nbtkey"
 )
 
 type (
@@ -85,11 +86,11 @@ func (bpe BlockPaletteEncoding) EncodeBlockState(v uint32) blockEntry {
 // it first if it was saved by an older version.
 func (bpe BlockPaletteEncoding) DecodeBlockState(m map[string]any) (uint32, error) {
 	// Decode the name and version of the block entry.
-	name, _ := m["name"].(string)
-	version, _ := m["version"].(int32)
+	name, _ := m[nbtkey.BlockName].(string)
+	version, _ := m[nbtkey.Version].(int32)
 
 	// Now check for a state field.
-	stateI, ok := m["states"]
+	stateI, ok := m[nbtkey.States]
 	if version < 17694723 {
 		// This entry is a pre-1.13 block state, so decode the meta value instead.
 		meta, _ := m["val"].(int16)

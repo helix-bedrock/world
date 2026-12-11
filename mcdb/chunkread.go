@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+
+	"github.com/helix-bedrock/world/dbkey"
 )
 
 // chunkReader holds every key of one chunk, read from the store in one pass. Loading a
@@ -33,7 +35,7 @@ func (db *DB) readChunk(k dbKey) (*chunkReader, error) {
 		if extra != 1 && extra != 2 {
 			continue
 		}
-		if extra == 1 && key[len(key)-1] == keyBlockEntities {
+		if extra == 1 && key[len(key)-1] == dbkey.TagBlockEntities {
 			// Read as a stream when asked (blockEntityStream): it may be hundreds of
 			// megabytes, and the iterator reads no value it is not asked for.
 			continue

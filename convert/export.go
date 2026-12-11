@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/helix-bedrock/world/dbkey"
 	"github.com/helix-bedrock/world/hx"
 	"github.com/helix-bedrock/world/lsm"
 )
@@ -35,7 +36,7 @@ func Export(hxDir, bdsDir string, opts Options) error {
 // when it began.
 func ExportWorld(w *hx.World, bdsDir string, opts Options) error {
 	opts = opts.withDefaults()
-	if _, err := os.Stat(filepath.Join(bdsDir, "db", "CURRENT")); err == nil {
+	if _, err := os.Stat(filepath.Join(bdsDir, dbkey.DBFolder, dbkey.CurrentFile)); err == nil {
 		return fmt.Errorf("convert: %s already holds a database", bdsDir)
 	}
 	snap, err := w.Snapshot()
@@ -154,14 +155,14 @@ func (ex *exporter) chunk(id chunkID) error {
 		ex.put(ex.chunkKey(id, k.Tag), k.Value)
 	}
 	if t.Data3D != nil {
-		ex.put(ex.chunkKey(id, tagData3D), t.Data3D)
+		ex.put(ex.chunkKey(id, dbkey.TagData3D), t.Data3D)
 	}
 	for i := range t.Subs {
 		s := &t.Subs[i]
 		if ex.val, err = appendBDSSub(ex.val[:0], s, ex.table); err != nil {
 			return fmt.Errorf("convert: chunk %v: %w", id, err)
 		}
-		ex.put(append(ex.chunkKey(id, tagSubChunk), byte(s.Index)), ex.val)
+		ex.put(append(ex.chunkKey(id, dbkey.TagSubChunk), byte(s.Index)), ex.val)
 	}
 	if err := ex.chunkObjects(id); err != nil {
 		return err
@@ -255,7 +256,7 @@ func (ex *exporter) entities(id chunkID, ents []hx.Entity) error {
 	for _, e := range ents {
 		ex.val = append(ex.val, e.ID...)
 	}
-	ex.key = appendChunkPrefix(append(ex.key[:0], digpPrefix...), id)
+	ex.key = appendChunkPrefix(append(ex.key[:0], dbkey.ActorDigestPrefix...), id)
 	ex.put(ex.key, ex.val)
 	for _, e := range ents {
 		if e.Shell.Size() == 0 {
@@ -268,7 +269,7 @@ func (ex *exporter) entities(id chunkID, ents []hx.Entity) error {
 		if ex.val, err = ex.snap.InlineItemsNBT(ex.tmp, ex.val[:0]); err != nil {
 			return fmt.Errorf("convert: entity of chunk %v: %w", id, err)
 		}
-		ex.key = append(append(ex.key[:0], actorPrefix...), e.ID...)
+		ex.key = append(append(ex.key[:0], dbkey.ActorPrefix...), e.ID...)
 		ex.put(ex.key, ex.val)
 		ex.prog.p.Entities++
 		if err := ex.maybeFlush(); err != nil {

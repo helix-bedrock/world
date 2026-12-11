@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/helix-bedrock/protocol/nbt"
+	"github.com/helix-bedrock/world/dbkey"
 	"github.com/helix-bedrock/world/hx/store"
 	"github.com/helix-bedrock/world/mcdb/leveldat"
 )
@@ -165,7 +166,7 @@ func TestWorld(t *testing.T) {
 	}
 	servers := 0
 	if err := w.EachPlayerRecord(func(key []byte) bool {
-		if bytes.HasPrefix(key, []byte(playerServerPrefix)) {
+		if bytes.HasPrefix(key, []byte(dbkey.PlayerServerPrefix)) {
 			servers++
 		}
 		return true

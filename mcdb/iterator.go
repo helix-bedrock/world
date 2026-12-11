@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/helix-bedrock/world/chunk"
+	"github.com/helix-bedrock/world/dbkey"
 )
 
 // ColumnIterator iterates over a DB's position/column pairs in key order.
@@ -50,7 +51,7 @@ func (iter *ColumnIterator) Next() bool {
 	for iter.err == nil && iter.dbIter.Next() {
 		k := iter.dbIter.Key()
 		kLen := len(k)
-		if (kLen != 9 && kLen != 13) || (k[kLen-1] != keyVersion && k[kLen-1] != keyVersionOld) {
+		if (kLen != 9 && kLen != 13) || (k[kLen-1] != dbkey.TagVersion && k[kLen-1] != dbkey.TagVersionOld) {
 			continue
 		}
 		dim := Overworld
