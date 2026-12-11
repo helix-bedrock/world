@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -18,6 +19,9 @@ import (
 
 // StructureNamespace is the namespace BDS gives a structure name typed without one.
 const StructureNamespace = "mystructure"
+
+// structureFormatVersion is the format_version BDS 1.26.70 writes.
+const structureFormatVersion = 2
 
 // StructureVoid is the palette index of a cell the structure leaves alone: no block saved
 // there (structure void, or nothing on a layer).
@@ -81,6 +85,9 @@ func StructureName(name string) string {
 
 // structureRoot is the stored compound, in BDS's order.
 type structureRoot struct {
+	// Compression is 0: BDS writes the structure compound plain.
+	Compression int32 `nbt:"compression"`
+	// FormatVersion is BDS 1.26.70's, 2.
 	FormatVersion int32         `nbt:"format_version"`
 	Size          []int32       `nbt:"size"`
 	Structure     structureBody `nbt:"structure"`
@@ -119,11 +126,16 @@ func (t *StructureTemplate) Encode() ([]byte, error) {
 	for i, e := range t.Entities {
 		ents[i] = e
 	}
+	// BDS writes the second layer only when a cell holds something there.
+	layers := [][]int32{t.Layers[0]}
+	if slices.ContainsFunc(t.Layers[1], func(i int32) bool { return i != StructureVoid }) {
+		layers = append(layers, t.Layers[1])
+	}
 	root := structureRoot{
-		FormatVersion: 1,
+		FormatVersion: structureFormatVersion,
 		Size:          t.Size[:],
 		Structure: structureBody{
-			BlockIndices: [][]int32{t.Layers[0], t.Layers[1]},
+			BlockIndices: layers,
 			Entities:     ents,
 			Palette:      structurePalset{Default: structurePalette{BlockPalette: pal, BlockPositionData: pos}},
 		},

@@ -10,6 +10,7 @@ func TestStructureRoundTrip(t *testing.T) {
 	st.Palette = []map[string]any{{"name": "minecraft:stone", "states": map[string]any{}, "version": int32(1)}}
 	st.Layers[0][st.Index(1, 2, 3)] = 0
 	st.PositionData[st.Index(1, 2, 3)] = map[string]any{"block_entity_data": map[string]any{"id": "Chest"}}
+	st.Layers[1][st.Index(1, 2, 3)] = 0
 	st.Entities = []map[string]any{{"identifier": "minecraft:pig"}}
 	raw, err := st.Encode()
 	if err != nil {
