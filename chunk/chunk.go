@@ -38,7 +38,28 @@ type Chunk struct {
 	// shared marks, per section, the sub chunk and biome storage that a
 	// Snapshot still shares: the next write to it copies it first.
 	shared []uint8
+	// kept are the blocks that loaded as unknown, with the saved states they
+	// came from. Never changed in place: SetKept replaces it.
+	kept []KeptBlock
 }
+
+// KeptBlock is a block that loaded as unknown because no registry or upgrade
+// knows the state it was saved as. ID is the store's own number for that saved
+// state, so a save can write it back while the block is still unknown and a
+// later version that knows the state loads the block again.
+type KeptBlock struct {
+	X, Z  uint8
+	Y     int16
+	Layer uint8
+	ID    uint32
+}
+
+// Kept returns the blocks that loaded as unknown. The slice belongs to the
+// chunk: never change it.
+func (chunk *Chunk) Kept() []KeptBlock { return chunk.kept }
+
+// SetKept sets the blocks that loaded as unknown; the chunk keeps l.
+func (chunk *Chunk) SetKept(l []KeptBlock) { chunk.kept = l }
 
 const (
 	sharedSub uint8 = 1 << iota
@@ -75,6 +96,7 @@ func (chunk *Chunk) Clone() *Chunk {
 		recalculateHeightMap: chunk.recalculateHeightMap,
 		legacyStates:         chunk.legacyStates,
 		biomeSections:        chunk.biomeSections,
+		kept:                 slices.Clone(chunk.kept),
 		heightMap:            slices.Clone(chunk.heightMap),
 		sub:                  make([]*SubChunk, len(chunk.sub)),
 		biomes:               make([]*PalettedStorage, len(chunk.biomes)),

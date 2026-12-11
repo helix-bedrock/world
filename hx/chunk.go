@@ -3,6 +3,7 @@ package hx
 import (
 	"encoding/binary"
 	"fmt"
+	"slices"
 
 	"github.com/helix-bedrock/world/chunk"
 	"github.com/helix-bedrock/world/cube"
@@ -19,7 +20,8 @@ const subChunkVersion = chunk.SubChunkVersion
 // palettes resolve through table; raw sub chunks, kept in BDS's form, decode
 // with up, which may be nil if every state in them is current. The chunk is
 // marked as holding legacy states if any entry it uses is older than
-// chunk.CurrentBlockVersion.
+// chunk.CurrentBlockVersion. Blocks whose entry loads as unknown are listed in
+// the chunk's Kept, so AppendChunk writes their saved state back.
 func DecodeChunk(t *Terrain, table *BlockTable, up *chunk.Upgrader, r cube.Range) (*chunk.Chunk, error) {
 	c := chunk.New(table.reg, r)
 	if len(t.Data3D) > heightMapSize {
@@ -29,6 +31,7 @@ func DecodeChunk(t *Terrain, table *BlockTable, up *chunk.Upgrader, r cube.Range
 	}
 	bottom := r[0] >> 4
 	legacy := false
+	var kept []chunk.KeptBlock
 	for i := range t.Subs {
 		s := &t.Subs[i]
 		index := int(s.Index) - bottom
@@ -40,7 +43,7 @@ func DecodeChunk(t *Terrain, table *BlockTable, up *chunk.Upgrader, r cube.Range
 			c.SetSubChunk(at, sub)
 			continue
 		}
-		sub, old, err := decodeSub(s, table)
+		sub, old, err := decodeSub(s, table, &kept)
 		if err != nil {
 			return nil, fmt.Errorf("hx: sub chunk %d: %w", s.Index, err)
 		}
@@ -52,12 +55,14 @@ func DecodeChunk(t *Terrain, table *BlockTable, up *chunk.Upgrader, r cube.Range
 	if legacy {
 		c.MarkLegacyStates()
 	}
+	c.SetKept(kept)
 	return c, nil
 }
 
-// decodeSub builds a sub chunk from its layers. All the words and palettes of
-// the sub chunk share one allocation.
-func decodeSub(s *Sub, table *BlockTable) (*chunk.SubChunk, bool, error) {
+// decodeSub builds a sub chunk from its layers, adding the blocks whose entry
+// loads as unknown to kept. All the words and palettes of the sub chunk share
+// one allocation.
+func decodeSub(s *Sub, table *BlockTable, kept *[]chunk.KeptBlock) (*chunk.SubChunk, bool, error) {
 	n := 0
 	for _, l := range s.Layers {
 		n += len(l.Words)/4 + len(l.Palette)
@@ -73,6 +78,7 @@ func decodeSub(s *Sub, table *BlockTable) (*chunk.SubChunk, bool, error) {
 		}
 		values := mem[:len(l.Palette):len(l.Palette)]
 		mem = mem[len(values):]
+		anyKept := false
 		for j, id := range l.Palette {
 			rid, old, err := table.RuntimeID(id)
 			if err != nil {
@@ -80,14 +86,33 @@ func decodeSub(s *Sub, table *BlockTable) (*chunk.SubChunk, bool, error) {
 			}
 			values[j] = rid
 			legacy = legacy || old
+			anyKept = anyKept || table.Kept(id)
 		}
 		storage, err := chunk.NewRawStorage(l.Bits, words, values)
 		if err != nil {
 			return nil, false, fmt.Errorf("layer %d: %w", i, err)
 		}
 		layers[i] = storage
+		if anyKept {
+			keepUnknown(storage, l.Palette, table, int16(s.Index)<<4, uint8(i), kept) //nolint:gosec // at most maxLayers
+		}
 	}
 	return chunk.NewSubChunkWith(table.reg.AirRuntimeID(), layers), legacy, nil
+}
+
+// keepUnknown adds every block of a layer whose palette entry loads as unknown
+// to kept. Only runs for a layer that has one, so never on the usual load.
+func keepUnknown(storage *chunk.PalettedStorage, palette []uint32, table *BlockTable, y0 int16, layer uint8, kept *[]chunk.KeptBlock) {
+	for x := range byte(16) {
+		for z := range byte(16) {
+			for y := range byte(16) {
+				id := palette[storage.PaletteIndex(x, y, z)]
+				if table.Kept(id) {
+					*kept = append(*kept, chunk.KeptBlock{X: x, Z: z, Y: y0 + int16(y), Layer: layer, ID: id})
+				}
+			}
+		}
+	}
 }
 
 // AppendChunk appends the terrain record of c to dst. keys are the chunk's
@@ -112,18 +137,53 @@ func AppendChunk(dst []byte, c *chunk.Chunk, table *BlockTable, keys []ChunkKey,
 		if sub == nil || len(sub.Layers()) == 0 {
 			continue
 		}
+		layers := sub.Layers()
+		if k := c.Kept(); len(k) != 0 {
+			layers = withKept(c, layers, k, int16(i+bottom), table) //nolint:gosec // sub chunk Y fits int16
+		}
 		var err error
-		if dst, err = appendChunkSub(dst, int8(i+bottom), sub, table); err != nil { //nolint:gosec // sub chunk Y fits int8
+		if dst, err = appendChunkSub(dst, int8(i+bottom), layers, table); err != nil { //nolint:gosec // sub chunk Y fits int8
 			return dst, fmt.Errorf("hx: sub chunk %d: %w", i+bottom, err)
 		}
 	}
 	return dst, nil
 }
 
+// keptMark marks a palette value that is a block table entry kept for an unknown
+// block rather than a runtime ID; registries have far fewer states.
+const keptMark = uint32(1) << 31
+
+// withKept returns the layers of sub chunk index with every kept block that is
+// still unknown set to its saved entry (keptMark | entry), copying the layers
+// it changes. A block changed since it loaded is saved as it is now.
+func withKept(c *chunk.Chunk, layers []*chunk.PalettedStorage, kept []chunk.KeptBlock, index int16, table *BlockTable) []*chunk.PalettedStorage {
+	copied := false
+	for _, k := range kept {
+		if k.Y>>4 != index || int(k.Layer) >= len(layers) || !table.isUnknown(c.Block(k.X, k.Y, k.Z, k.Layer)) {
+			continue
+		}
+		if !copied {
+			layers, copied = slices.Clone(layers), true
+			for i := range layers {
+				layers[i] = layers[i].Clone()
+			}
+		}
+		layers[k.Layer].Set(k.X, byte(k.Y&15), k.Z, keptMark|k.ID)
+	}
+	return layers
+}
+
+// entryOf is the block table entry of palette value v.
+func entryOf(table *BlockTable, v uint32) (uint32, error) {
+	if v&keptMark != 0 {
+		return v &^ keptMark, nil
+	}
+	return table.ID(v)
+}
+
 // appendChunkSub writes one sub chunk section: a pass for its length, then one
 // for its bytes.
-func appendChunkSub(dst []byte, index int8, sub *chunk.SubChunk, table *BlockTable) ([]byte, error) {
-	layers := sub.Layers()
+func appendChunkSub(dst []byte, index int8, layers []*chunk.PalettedStorage, table *BlockTable) ([]byte, error) {
 	if len(layers) > maxLayers {
 		return dst, fmt.Errorf("%d layers", len(layers))
 	}
@@ -133,7 +193,7 @@ func appendChunkSub(dst []byte, index int8, sub *chunk.SubChunk, table *BlockTab
 		p := l.Palette()
 		n += 1 + 4*len(words) + uvarintLen(uint64(p.Len())) //nolint:gosec // palette length
 		for j := range p.Len() {
-			id, err := table.ID(p.Value(uint16(j))) //nolint:gosec // at most 4096
+			id, err := entryOf(table, p.Value(uint16(j))) //nolint:gosec // at most 4096
 			if err != nil {
 				return dst, err
 			}
@@ -151,7 +211,7 @@ func appendChunkSub(dst []byte, index int8, sub *chunk.SubChunk, table *BlockTab
 		p := l.Palette()
 		dst = binary.AppendUvarint(dst, uint64(p.Len())) //nolint:gosec // palette length
 		for j := range p.Len() {
-			id, _ := table.ID(p.Value(uint16(j))) //nolint:gosec // found in the first pass
+			id, _ := entryOf(table, p.Value(uint16(j))) //nolint:gosec // found in the first pass
 			dst = binary.AppendUvarint(dst, uint64(id))
 		}
 	}

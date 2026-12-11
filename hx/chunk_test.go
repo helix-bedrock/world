@@ -329,3 +329,105 @@ func BenchmarkAppendChunk(b *testing.B) {
 		}
 	}
 }
+
+// unknownRegistry loads every state it does not know as minecraft:unknown, as
+// the server's registry does.
+type unknownRegistry struct {
+	*testRegistry
+	unknown uint32
+}
+
+func newUnknownRegistry(extra ...string) unknownRegistry {
+	r := newTestRegistry()
+	for _, name := range append([]string{unknownName}, extra...) {
+		r.ids[stateKey(name, map[string]any{})] = uint32(len(r.names))
+		r.names = append(r.names, name)
+		r.props = append(r.props, map[string]any{})
+	}
+	return unknownRegistry{testRegistry: r, unknown: r.ids[stateKey(unknownName, map[string]any{})]}
+}
+
+func (r unknownRegistry) StateToRuntimeID(name string, props map[string]any) (uint32, bool) {
+	if id, ok := r.testRegistry.StateToRuntimeID(name, props); ok {
+		return id, true
+	}
+	return r.unknown, true
+}
+
+// A block saved as a state nothing knows loads as unknown and is saved again as
+// the state it was, while it stays unknown; a later version that knows the state
+// loads the block itself. A block put in its place is saved as it is.
+func TestUnknownBlockKeepsState(t *testing.T) {
+	reg := newUnknownRegistry()
+	table := NewBlockTable(reg, nil)
+	gone, err := nbt.MarshalEncoding(map[string]any{"name": "test:gone", "states": map[string]any{}, "version": chunk.CurrentBlockVersion}, nbt.LittleEndian)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := table.Add(gone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !table.Kept(id) {
+		t.Fatal("a state nothing knows is not kept")
+	}
+	// A chunk as it was saved by a version that knew test:gone.
+	c := chunk.New(reg, testRange)
+	c.SetBlock(1, 0, 1, 0, 1)
+	c.SetBlock(3, 70, 2, 0, reg.unknown)
+	c.SetKept([]chunk.KeptBlock{{X: 3, Y: 70, Z: 2, ID: id}})
+	rec, err := AppendChunk(nil, c, table, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	load := func(rec []byte, table *BlockTable) *chunk.Chunk {
+		t.Helper()
+		var tr Terrain
+		if err := DecodeTerrain(rec, &tr); err != nil {
+			t.Fatal(err)
+		}
+		got, err := DecodeChunk(&tr, table, nil, testRange)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	got := load(rec, table)
+	if b := got.Block(3, 70, 2, 0); b != reg.unknown {
+		t.Fatalf("block %d, want unknown", b)
+	}
+	if k := got.Kept(); len(k) != 1 || k[0] != (chunk.KeptBlock{X: 3, Y: 70, Z: 2, ID: id}) {
+		t.Fatalf("kept %v", k)
+	}
+	again, err := AppendChunk(nil, got, table, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k := load(again, table).Kept(); len(k) != 1 || k[0].ID != id {
+		t.Fatalf("a second save lost the kept state: kept %v", k)
+	}
+
+	// A later version knows test:gone.
+	later := newUnknownRegistry("test:gone")
+	fixed := NewBlockTable(later, nil)
+	for i := range table.Len() {
+		b, _ := table.Bytes(uint32(i)) //nolint:gosec // small
+		if _, err := fixed.Add(b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	back := load(again, fixed)
+	if name, _, _ := later.RuntimeIDToState(back.Block(3, 70, 2, 0)); name != "test:gone" || len(back.Kept()) != 0 {
+		t.Fatalf("later version loads %s, kept %v", name, back.Kept())
+	}
+
+	// A block placed where the unknown one was is saved as it is.
+	got.SetBlock(3, 70, 2, 0, 1)
+	rec, err = AppendChunk(nil, got, table, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if placed := load(rec, table); placed.Block(3, 70, 2, 0) != 1 || len(placed.Kept()) != 0 {
+		t.Fatalf("placed block %d, kept %v", placed.Block(3, 70, 2, 0), placed.Kept())
+	}
+}

@@ -31,7 +31,13 @@ const (
 	// flagLegacy is set when the entry was saved before chunk.CurrentBlockVersion,
 	// so states added since were defaulted by the upgrade.
 	flagLegacy
+	// flagKept is set when the entry is a state no registry or upgrade knows, so
+	// it loads as unknown and is kept for the blocks that use it.
+	flagKept
 )
+
+// unknownName is the block a state nothing knows loads as.
+const unknownName = "minecraft:unknown"
 
 // noID marks a runtime ID with no table entry yet.
 const noID = ^uint32(0)
@@ -60,6 +66,10 @@ type BlockTable struct {
 	snap atomic.Pointer[tableSnap]
 	// byRID maps a runtime ID to the entry holding its current form, or noID.
 	byRID []atomic.Uint32
+
+	// unknown is the runtime ID of minecraft:unknown, if hasUnknown.
+	unknown    uint32
+	hasUnknown bool
 
 	mu      sync.Mutex
 	byBytes map[string]uint32
@@ -93,6 +103,9 @@ func NewBlockTable(reg chunk.BlockRegistry, up *chunk.Upgrader) *BlockTable {
 	for i := range t.byRID {
 		t.byRID[i].Store(noID)
 	}
+	if reg != nil {
+		t.unknown, t.hasUnknown = reg.StateToRuntimeID(unknownName, map[string]any{})
+	}
 	t.snap.Store(&tableSnap{})
 	return t
 }
@@ -114,6 +127,17 @@ func (t *BlockTable) RuntimeID(id uint32) (rid uint32, legacy bool, err error) {
 	}
 	return s.rids[id], f&flagLegacy != 0, nil
 }
+
+// Kept reports whether entry id is a saved state that loads as unknown because
+// no registry or upgrade knows it. Blocks using it are kept (chunk.KeptBlock) so
+// a save writes the state back while they stay unknown.
+func (t *BlockTable) Kept(id uint32) bool {
+	s := t.snap.Load()
+	return uint64(id) < uint64(len(s.flags)) && s.flags[id]&flagKept != 0
+}
+
+// isUnknown reports whether rid is minecraft:unknown.
+func (t *BlockTable) isUnknown(rid uint32) bool { return t.hasUnknown && rid == t.unknown }
 
 // Bytes returns entry id as BDS stores it in a palette. The bytes belong to
 // the table: never change them.
@@ -201,6 +225,9 @@ func (t *BlockTable) resolve(state []byte) (rid uint32, flags uint8) {
 	flags = flagResolved
 	if v, _ := m["version"].(int32); v < chunk.CurrentBlockVersion {
 		flags |= flagLegacy
+	}
+	if name, _ := m["name"].(string); t.hasUnknown && rid == t.unknown && name != unknownName {
+		flags |= flagKept
 	}
 	return rid, flags
 }
