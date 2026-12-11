@@ -49,3 +49,29 @@ func FuzzDecodeStructure(f *testing.F) {
 	f.Add(raw)
 	f.Fuzz(func(_ *testing.T, b []byte) { _, _ = DecodeStructureTemplate(b) })
 }
+
+// TestStructureBlockless round-trips a structure saved without blocks: BDS writes one empty
+// index list and an empty palette, and reading it back gives a structure with no cells.
+func TestStructureBlockless(t *testing.T) {
+	in := &StructureTemplate{Size: [3]int32{2, 3, 4}, Origin: [3]int32{1, 2, 3}, PositionData: map[int32]map[string]any{},
+		Entities: []map[string]any{{"identifier": "minecraft:cow"}}}
+	raw, err := in.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := in.Compound()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := m["structure"].(map[string]any)
+	if pal, _ := body["palette"].(map[string]any); len(pal) != 0 {
+		t.Errorf("palette %v, want empty", pal)
+	}
+	out, err := DecodeStructureTemplate(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Blockless() || out.Size != in.Size || len(out.Entities) != 1 {
+		t.Errorf("got %+v", out)
+	}
+}

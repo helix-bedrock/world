@@ -48,6 +48,24 @@ type StructureTemplate struct {
 	Entities []map[string]any
 }
 
+// Blockless reports whether the structure was saved without blocks: it has no cells (Layers
+// empty) though its size is not zero, and places only its entities.
+func (t *StructureTemplate) Blockless() bool {
+	return len(t.Layers[0]) == 0 && t.Cells() > 0
+}
+
+// structureEntities reads the saved entities of a structure compound.
+func structureEntities(body map[string]any) []map[string]any {
+	var out []map[string]any
+	ents, _ := body["entities"].([]any)
+	for _, v := range ents {
+		if m, ok := v.(map[string]any); ok {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 // Cells is the number of cells in the structure.
 func (t *StructureTemplate) Cells() int {
 	return int(t.Size[0]) * int(t.Size[1]) * int(t.Size[2])
@@ -96,9 +114,11 @@ type structureRoot struct {
 
 // structureBody is the structure compound.
 type structureBody struct {
-	BlockIndices [][]int32       `nbt:"block_indices"`
-	Entities     []any           `nbt:"entities"`
-	Palette      structurePalset `nbt:"palette"`
+	BlockIndices [][]int32 `nbt:"block_indices"`
+	Entities     []any     `nbt:"entities"`
+	// Palette is a structurePalset, or an empty compound for a structure saved without
+	// blocks, as BDS writes one.
+	Palette any `nbt:"palette"`
 }
 
 // structurePalset holds the default palette, the only one BDS writes.
@@ -131,13 +151,18 @@ func (t *StructureTemplate) Encode() ([]byte, error) {
 	if slices.ContainsFunc(t.Layers[1], func(i int32) bool { return i != StructureVoid }) {
 		layers = append(layers, t.Layers[1])
 	}
+	var palette any = structurePalset{Default: structurePalette{BlockPalette: pal, BlockPositionData: pos}}
+	if t.Blockless() {
+		// Saved without blocks: BDS writes one empty index list and an empty palette.
+		layers, palette = [][]int32{{}}, map[string]any{}
+	}
 	root := structureRoot{
 		FormatVersion: structureFormatVersion,
 		Size:          t.Size[:],
 		Structure: structureBody{
 			BlockIndices: layers,
 			Entities:     ents,
-			Palette:      structurePalset{Default: structurePalette{BlockPalette: pal, BlockPositionData: pos}},
+			Palette:      palette,
 		},
 		Origin: t.Origin[:],
 	}
@@ -184,6 +209,13 @@ func StructureFromCompound(root map[string]any) (*StructureTemplate, error) {
 	if len(layers) > 0 {
 		first = int32s(layers[0])
 	}
+	if len(first) == 0 && cells > 0 {
+		// Saved without blocks, as BDS writes it: no cells, so nothing is placed.
+		t := &StructureTemplate{Size: size, PositionData: map[int32]map[string]any{}}
+		t.Origin, _ = int3(root["structure_world_origin"])
+		t.Entities = structureEntities(body)
+		return t, nil
+	}
 	if int64(len(first)) != cells {
 		return nil, fmt.Errorf("%w: %d block indices for %d cells", ErrBadStructure, len(first), cells)
 	}
@@ -217,12 +249,7 @@ func StructureFromCompound(root map[string]any) (*StructureTemplate, error) {
 			t.PositionData[int32(i)] = d
 		}
 	}
-	ents, _ := body["entities"].([]any)
-	for _, v := range ents {
-		if m, ok := v.(map[string]any); ok {
-			t.Entities = append(t.Entities, m)
-		}
-	}
+	t.Entities = structureEntities(body)
 	return t, nil
 }
 
