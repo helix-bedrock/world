@@ -31,7 +31,9 @@ Package-by-package map of the library. Not loaded into agent context; search it 
   (`blocks.go`, every block state once as BDS's palette bytes, IDs resolved
   to runtime IDs) and the chunk terrain record (`terrain.go`, `chunk.go`:
   packed words as BDS stores them, palettes of block table IDs, the small
-  BDS chunk keys kept byte for byte), the objects record (`objects.go`:
+  BDS chunk keys kept byte for byte; a block whose saved state nothing knows
+  loads as minecraft:unknown and is listed in the chunk's `Kept`, so a save
+  writes that state back while it stays unknown, never a bare unknown), the objects record (`objects.go`:
   block entities, ticks and entities as BDS stores them), and the world
   provider (`world.go`: regions of 32x32 chunks, reads shared by World and
   Snapshot through `view`; `round.go`: save rounds, atomic across files;
