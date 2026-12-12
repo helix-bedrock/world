@@ -23,7 +23,11 @@ Package-by-package map of the library. Not loaded into agent context; search it 
   across every file (`snapshot.go`), records copied as stored (`raw.go`),
   writes of the bytes a key already holds skipped (CRC-32C of the body kept
   in memory per index entry for records this run wrote; `TestUnchangedSkipped`),
-  `ReadOnly` opens. Reads and steady-state
+  `ReadOnly` opens. One writer per folder (`lock*.go`, `TestLockOneWriter`):
+  a writing `Open` holds `.lock` exclusively (Windows share mode 0, flock
+  elsewhere; the OS drops it when the process dies) and a second writer gets
+  `ErrLocked`, because two servers on one world overwrite each other's
+  superblocks and leave the world unreadable. Reads and steady-state
   rounds must stay at 0 allocations (`bench_test.go`). `TestCrash` stops a
   fake disk (`memfs_test.go`) at random moments, losing or tearing unforced
   writes; any change to write order must keep it passing.

@@ -55,6 +55,9 @@ type Store struct {
 	opts  Options
 	fs    fsys
 	codec *codec
+	// lock is the held lock on dir while a writing store on the operating
+	// system's files is open, nil otherwise.
+	lock *dirLock
 
 	filesMu sync.RWMutex
 	files   []*hxFile
@@ -91,15 +94,26 @@ func Open(dir string, opts Options) (*Store, error) {
 		if err := s.fs.MkdirAll(filepath.Join(dir, journalDir)); err != nil {
 			return nil, fmt.Errorf("store: create %s: %w", dir, err)
 		}
+		if _, onDisk := s.fs.(osFS); onDisk {
+			// One writer per folder: a second server on the same world would
+			// overwrite this one's checkpoints and leave the world unreadable.
+			l, err := lockDir(dir)
+			if err != nil {
+				return nil, err
+			}
+			s.lock = l
+		}
 	}
 	c, err := newCodec(opts.Level)
 	if err != nil {
+		_ = s.lock.Close()
 		return nil, err
 	}
 	s.codec = c
 	if err := s.recover(); err != nil {
 		s.closeFiles()
 		c.close()
+		_ = s.lock.Close()
 		return nil, err
 	}
 	return s, nil
@@ -464,6 +478,8 @@ func (s *Store) Close() error {
 	}
 	s.closeFiles()
 	s.codec.close()
+	// Released last, once every file is written and closed.
+	errs = append(errs, s.lock.Close())
 	return errors.Join(errs...)
 }
 
