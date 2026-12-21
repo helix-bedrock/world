@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -49,20 +50,14 @@ type DB struct {
 	// ldatFile keeps every level.dat field, including ones Data does not
 	// know, so they are written back unchanged.
 	ldatFile *leveldat.LevelDat
-	// owners is the chunk whose digp record last listed each entity this run, so a chunk an
-	// entity walked out of does not delete the record the chunk it walked into now holds.
-	owners entityOwners
+	// entityMu orders the entity part of chunk saves: reading the old digp and actor records,
+	// deciding what to delete and applying the writes happen as one step, so a chunk an entity
+	// walked out of always sees the record the chunk it walked into wrote.
+	entityMu sync.Mutex
 
 	stop, stopped chan struct{}
 	// gate keeps big chunk loads under Config.LoadBudget; nil for no limit.
 	gate *loadGate
-}
-
-// entityOwners maps entity IDs to the chunk (its digp key) that last stored them. Runs: any
-// goroutine.
-type entityOwners struct {
-	mu sync.Mutex
-	m  map[int64]string
 }
 
 // Open opens the world in dir with the block registry passed and default
@@ -469,7 +464,6 @@ func (db *DB) storeColumn(k dbKey, col *chunk.Column) error {
 	}
 	db.storeLegacyStates(t, k, col.Chunk.LegacyStates())
 	db.storeExtraTags(t, k, col.Extra)
-	db.storeEntities(t, k, col.Entities)
 	if !col.KeepBlockEntities {
 		if err := db.storeBlockEntities(t, k, col.BlockEntities, col.KeepBlockEntitiesAt); err != nil {
 			return fmt.Errorf("block entities: %w", err)
@@ -478,6 +472,9 @@ func (db *DB) storeColumn(k dbKey, col *chunk.Column) error {
 	db.storeScheduledUpdates(t, k, dbkey.TagPendingTicks, col.Tick, col.ScheduledBlocks)
 	db.storeScheduledUpdates(t, k, dbkey.TagRandomTicks, col.RandomTick, col.RandomTicks)
 
+	db.entityMu.Lock()
+	defer db.entityMu.Unlock()
+	db.storeEntities(t, k, col.Entities)
 	db.buf.apply(t)
 	return nil
 }
@@ -544,28 +541,55 @@ func (db *DB) storeEntities(t *txn, k dbKey, entities []chunk.Entity) {
 		newIDs = append(newIDs, e.ID)
 		ids = appendActorKey(ids, e.ID)
 	}
-	owner := string(idsKey)
-	db.owners.mu.Lock()
-	if db.owners.m == nil {
-		db.owners.m = map[int64]string{}
-	}
-	for _, id := range newIDs {
-		db.owners.m[id] = owner
-	}
 	for _, id := range previousIDs {
-		if slices.Contains(newIDs, id) {
+		if slices.Contains(newIDs, id) || db.heldElsewhere(id, k) {
 			continue
 		}
-		if o, ok := db.owners.m[id]; ok && o != owner {
-			// It walked into another chunk, which holds its record now.
-			continue
-		}
-		delete(db.owners.m, id)
 		t.Delete(entityIndex(id))
 	}
-	db.owners.mu.Unlock()
 	t.Put(idsKey, ids)
 	t.Put(k.Sum(dbkey.TagActorDigestVersion), []byte{0})
+}
+
+// heldElsewhere reports whether another chunk now holds the record of entity id, which k's chunk
+// listed before: the record's position is in a different chunk and that chunk's digp lists id.
+// The entity then walked over and was saved there, so k must not delete the record. Every
+// dimension is checked at that chunk position, for an entity that went through a portal. Called
+// with db.entityMu held.
+func (db *DB) heldElsewhere(id int64, k dbKey) bool {
+	data, err := db.buf.get(entityIndex(id))
+	if err != nil {
+		return false
+	}
+	var rec map[string]any
+	if nbt.UnmarshalEncoding(data, &rec, nbt.LittleEndian) != nil {
+		return false
+	}
+	pos, _ := rec[nbtkey.Pos].([]any)
+	if len(pos) < 3 {
+		return false
+	}
+	x, okX := pos[0].(float32)
+	z, okZ := pos[2].(float32)
+	if !okX || !okZ {
+		return false
+	}
+	at := ChunkPos{int32(math.Floor(float64(x))) >> 4, int32(math.Floor(float64(z))) >> 4}
+	for _, dim := range []Dimension{Overworld, Nether, End} {
+		if at == k.pos && dim == k.dim {
+			continue
+		}
+		ids, err := db.buf.get(append([]byte(dbkey.ActorDigestPrefix), index(at, dim)...))
+		if err != nil {
+			continue
+		}
+		for i := 0; i+actorKeySize <= len(ids); i += actorKeySize {
+			if actorIDFromKey(ids[i:]) == id {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // storeScheduledUpdates writes a tick queue, or deletes it when empty, as
