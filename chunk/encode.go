@@ -140,11 +140,12 @@ func encodePalettedStorage(buf *bytes.Buffer, storage, previous *PalettedStorage
 // encodeStorage writes a storage's header byte (bits per index and the
 // palette-type flag) and its packed indices.
 func encodeStorage(buf *bytes.Buffer, storage *PalettedStorage, flag byte) {
-	b := make([]byte, len(storage.indices)*4+1)
+	// Written straight into buf's free space: no scratch slice per storage.
+	n := len(storage.indices)*4 + 1
+	buf.Grow(n)
+	b := buf.AvailableBuffer()[:n]
 	b[0] = byte(storage.bitsPerIndex<<1) | flag
-
 	for i, v := range storage.indices {
-		// Explicitly don't use the binary package to greatly improve performance of writing the uint32s.
 		b[i*4+1], b[i*4+2], b[i*4+3], b[i*4+4] = byte(v), byte(v>>8), byte(v>>16), byte(v>>24)
 	}
 	_, _ = buf.Write(b)
