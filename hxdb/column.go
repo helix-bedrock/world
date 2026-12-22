@@ -328,7 +328,7 @@ func (db *DB) StoreColumn(pos mcdb.ChunkPos, dim mcdb.Dimension, col *chunk.Colu
 	}
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	if err := db.storeColumn(s, hx.Dimension(dim), hx.ChunkPos(pos), col); err != nil {
+	if err := db.storeColumn(s, db.round, hx.Dimension(dim), hx.ChunkPos(pos), col); err != nil {
 		return fmt.Errorf("hxdb: store column %v (%v): %w", pos, dim, err)
 	}
 	db.held.chunks[id] = struct{}{}
@@ -375,17 +375,17 @@ func (db *DB) terrainKeys(s *scratch, dim mcdb.Dimension, col *chunk.Column) err
 	return nil
 }
 
-// storeColumn puts the column's terrain and objects records in the round. mu
-// must be held.
-func (db *DB) storeColumn(s *scratch, dim hx.Dimension, pos hx.ChunkPos, col *chunk.Column) error {
+// storeColumn puts the column's terrain and objects records in r. mu must be held if r is
+// the shared round.
+func (db *DB) storeColumn(s *scratch, r *hx.Round, dim hx.Dimension, pos hx.ChunkPos, col *chunk.Column) error {
 	var saved []byte
 	if len(s.data3D) > 0 {
 		saved = s.data3D
 	}
-	if err := db.round.PutChunk(dim, pos, col.Chunk, s.keys, saved); err != nil {
+	if err := r.PutChunk(dim, pos, col.Chunk, s.keys, saved); err != nil {
 		return err
 	}
-	ow, err := db.round.Objects(dim, pos)
+	ow, err := r.Objects(dim, pos)
 	if err != nil {
 		return err
 	}

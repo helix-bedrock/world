@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"time"
 
 	"github.com/helix-bedrock/protocol/nbt"
 	"github.com/helix-bedrock/world/chunk"
 	"github.com/helix-bedrock/world/cube"
+	"github.com/helix-bedrock/world/dbkey"
 	"github.com/helix-bedrock/world/hx"
 	"github.com/helix-bedrock/world/mcdb"
 	"github.com/helix-bedrock/world/nbtkey"
@@ -97,7 +99,7 @@ type splitScratch struct {
 // rounds, removes those of containers gone or no longer split, and returns the block
 // entities to store, with the split ones' Items left out. The caller's maps are not changed.
 //
-// With into set (db.mu held), every record goes into that round instead and nothing is
+// With into set, every record goes into that round instead and nothing is
 // committed here: a linked store commits them together with what else it writes.
 func (db *DB) splitContainers(sc *splitScratch, dim hx.Dimension, pos hx.ChunkPos, col *chunk.Column, into *hx.Round) ([]chunk.BlockEntity, error) {
 	sc.linked = into != nil
@@ -342,54 +344,96 @@ func (db *DB) decodeWithItems(s *scratch, dim hx.Dimension, pos hx.ChunkPos, c [
 	return nbt.DecodeWithout(whole, nbt.LittleEndian, nil)
 }
 
-// StoreLinked stores a chunk column and players in one commit, so they land on disk together
-// or not at all: items a player moved into or out of a container in that chunk are then never
+// StoreLinked stores chunk columns and players in one commit, so they land on disk together
+// or not at all: items a player moved into or out of containers in those chunks are then never
 // on disk in both places, or in neither, whatever stops the server. Everything stored before
-// is committed first, so nothing older lands after it.
-func (db *DB) StoreLinked(pos mcdb.ChunkPos, dim mcdb.Dimension, col *chunk.Column, players []mcdb.LinkedPlayer) error {
+// is committed first, so nothing older lands after it. A commit the disk refused is kept whole
+// and tried again by later flushes.
+func (db *DB) StoreLinked(columns []mcdb.LinkedColumn, players []mcdb.LinkedPlayer) error {
 	if db.conf.Blocks == nil {
-		return fmt.Errorf("hxdb: store linked %v: no block registry", pos)
+		return errors.New("hxdb: store linked: no block registry")
 	}
-	if _, ok := dim.Range(); !ok {
-		return fmt.Errorf("hxdb: store linked %v: unknown dimension %v", pos, dim)
+	for _, c := range columns {
+		if _, ok := c.Dim.Range(); !ok {
+			return fmt.Errorf("hxdb: store linked %v: unknown dimension %v", c.Pos, c.Dim)
+		}
+		if c.Column == nil || c.Column.Chunk == nil {
+			return fmt.Errorf("hxdb: store linked %v (%v): no chunk", c.Pos, c.Dim)
+		}
 	}
-	if col == nil || col.Chunk == nil {
-		return fmt.Errorf("hxdb: store linked %v (%v): no chunk", pos, dim)
+	db.flushMu.Lock()
+	defer db.flushMu.Unlock()
+	if db.stuck != nil && time.Since(db.stuckAt) < stuckRetryEvery {
+		return db.stuckErr
 	}
-	if err := db.Flush(); err != nil {
+	if err := db.flush(); err != nil {
 		return err
 	}
-	s := db.getScratch()
-	defer db.putScratch(s)
-	if err := db.terrainKeys(s, dim, col); err != nil {
-		return fmt.Errorf("hxdb: store linked %v (%v): %w", pos, dim, err)
+	// They get a round of their own, the spare one: none of them may stay behind in the shared
+	// round when a later one fails, and other stores go on meanwhile.
+	db.mu.Lock()
+	r := db.spare
+	db.spare = nil
+	db.mu.Unlock()
+	metaChanged, err := db.fillLinked(r, columns, players)
+	if err != nil {
+		r.Reset()
+		db.mu.Lock()
+		db.spare = r
+		db.mu.Unlock()
+	} else {
+		db.mu.Lock()
+		for _, c := range columns {
+			db.committing.chunks[chunkID{c.Dim, c.Pos}] = struct{}{}
+		}
+		for _, p := range players {
+			db.committing.players[lasting(p.IDs)] = struct{}{}
+		}
+		db.mu.Unlock()
+		err = db.commit(r)
 	}
-	if err := db.storeLinked(s, pos, dim, col, players); err != nil {
-		return fmt.Errorf("hxdb: store linked %v (%v): %w", pos, dim, err)
+	if err != nil && metaChanged {
+		db.meta.MarkDirty()
 	}
-	return db.Flush()
+	return err
 }
 
-// storeLinked puts the column and the players in the shared round under one hold of db.mu,
-// so no flush splits them.
-func (db *DB) storeLinked(s *scratch, pos mcdb.ChunkPos, dim mcdb.Dimension, col *chunk.Column, players []mcdb.LinkedPlayer) error {
-	db.mu.Lock()
-	defer db.mu.Unlock()
-	bes, err := db.splitContainers(&s.split, hx.Dimension(dim), hx.ChunkPos(pos), col, db.round)
+// fillLinked puts the columns and players in r, and reports whether it put the chunk metadata
+// dictionary there too: the columns may have added to it.
+func (db *DB) fillLinked(r *hx.Round, columns []mcdb.LinkedColumn, players []mcdb.LinkedPlayer) (metaChanged bool, err error) {
+	s := db.getScratch()
+	defer db.putScratch(s)
+	for _, c := range columns {
+		if err := db.fillColumn(s, r, c); err != nil {
+			return false, fmt.Errorf("hxdb: store linked %v (%v): %w", c.Pos, c.Dim, err)
+		}
+	}
+	for _, p := range players {
+		if err := r.PutPlayer(hx.PlayerIDs(p.IDs), p.Data); err != nil {
+			return false, fmt.Errorf("hxdb: store linked: %w", err)
+		}
+	}
+	meta, metaChanged, err := db.meta.Encode()
+	if err != nil {
+		db.conf.Log.Error("hxdb: store linked: " + err.Error())
+	}
+	if metaChanged {
+		r.PutLevel(dbkey.ChunkMetaData, meta)
+	}
+	return metaChanged, nil
+}
+
+// fillColumn puts one column with its containers' slots in r.
+func (db *DB) fillColumn(s *scratch, r *hx.Round, c mcdb.LinkedColumn) error {
+	dim, pos := hx.Dimension(c.Dim), hx.ChunkPos(c.Pos)
+	if err := db.terrainKeys(s, c.Dim, c.Column); err != nil {
+		return err
+	}
+	bes, err := db.splitContainers(&s.split, dim, pos, c.Column, r)
 	if err != nil {
 		return err
 	}
-	split := *col
+	split := *c.Column
 	split.BlockEntities = bes
-	if err := db.storeColumn(s, hx.Dimension(dim), hx.ChunkPos(pos), &split); err != nil {
-		return err
-	}
-	db.held.chunks[chunkID{dim, pos}] = struct{}{}
-	for _, p := range players {
-		if err := db.round.PutPlayer(hx.PlayerIDs(p.IDs), p.Data); err != nil {
-			return err
-		}
-		db.held.players[lasting(p.IDs)] = struct{}{}
-	}
-	return nil
+	return db.storeColumn(s, r, dim, pos, &split)
 }

@@ -65,8 +65,9 @@ Package-by-package map of the library. Not loaded into agent context; search it 
   `Items` back (whole, or light from the summary for `Config.LightItems` ids in
   `EachBlockEntity`); export puts them back, `RestoreChunk` copies them. A store waits while
   the shared round is over twice `RoundSize` (`waitForRoom`). `StoreLinked` (mcdb's optional
-  `LinkedStore`) stores a column and players in one commit, after committing everything older,
-  so items moved between a player and a container never land on one side only. Item contents (`hx/items.go`, `hxdb/items.go`): the items held
+  `LinkedStore`) stores columns, of any dimension, and players in one commit of a round of
+  their own, after committing everything older, so items moved between a player and containers
+  never land on one side only. `LoadPlayer` reads a player in a round the disk refused from it. Item contents (`hx/items.go`, `hxdb/items.go`): the items held
   inside an item (a shulker box's `Items`) may live in `items.hx`, keyed by their SHA-256,
   committed on their own (`StoreItems`) before any `helix:items` reference to them is saved;
   a book's `pages` the same way under `helix:pages`; export puts `Items` and `pages` back, at

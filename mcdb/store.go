@@ -75,14 +75,24 @@ type PlayerStore interface {
 	StorePlayer(ids PlayerIDs, data map[string]any) error
 }
 
-// LinkedStore stores a chunk column and players in one step: they land on disk together or
-// not at all, so items moved between a player and a container are never saved on both sides
-// or neither. Optional: a store without it stores them one at a time.
+// LinkedStore stores chunk columns and players in one step: they land on disk together or
+// not at all, so items moved between a player and containers are never saved on both sides
+// or neither, whichever chunks and dimensions the containers are in. Optional: a store
+// without it stores them one at a time.
 type LinkedStore interface {
-	StoreLinked(pos ChunkPos, dim Dimension, col *chunk.Column, players []LinkedPlayer) error
+	// StoreLinked stores the columns, each at most once, and the players. After an error none
+	// of it may land on disk alone.
+	StoreLinked(columns []LinkedColumn, players []LinkedPlayer) error
 }
 
-// LinkedPlayer is a player's data to store with a chunk.
+// LinkedColumn is a chunk column to store with others and with players.
+type LinkedColumn struct {
+	Pos    ChunkPos
+	Dim    Dimension
+	Column *chunk.Column
+}
+
+// LinkedPlayer is a player's data to store with chunks.
 type LinkedPlayer struct {
 	IDs  PlayerIDs
 	Data map[string]any
