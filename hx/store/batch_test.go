@@ -12,7 +12,7 @@ func TestBatchMemory(t *testing.T) {
 	var b Batch
 	for round := range 3 {
 		type kv struct{ k, v []byte }
-		var want []kv
+		want := make([]kv, 0, 400)
 		size := 0
 		for i := range 400 {
 			n := i * 7

@@ -142,7 +142,7 @@ func (s *Store) writeRound(b *Batch, round uint64) error {
 		if err != nil {
 			return err
 		}
-		if err := s.writeFile(hf, b, b.ops[start:end], round); err != nil {
+		if err := s.writeFile(hf, b.ops[start:end], round); err != nil {
 			return err
 		}
 		start = end
@@ -168,7 +168,7 @@ func (s *Store) writable(id FileID) (*hxFile, error) {
 
 // writeFile writes one file's records: small ones gathered into runs written
 // with one call each, streams on their own.
-func (s *Store) writeFile(hf *hxFile, b *Batch, ops []op, round uint64) error {
+func (s *Store) writeFile(hf *hxFile, ops []op, round uint64) error {
 	w := &s.w
 	w.run = w.run[:0]
 	runFrom := len(w.recs)
