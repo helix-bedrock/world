@@ -26,6 +26,10 @@ import (
 // errors.Is.
 var ErrNotFound = leveldb.ErrNotFound
 
+// ErrUnsaved is returned by a read of data whose newest writes still wait for a disk that
+// does not take them (full, locked). They are not lost: read again later.
+var ErrUnsaved = errors.New("mcdb: newest writes are not on disk yet")
+
 // WorldStore saves a world: chunk columns with everything in them, and the
 // world-wide (level) keys. Implementations must be safe for concurrent use;
 // a column is never stored from two goroutines at once.

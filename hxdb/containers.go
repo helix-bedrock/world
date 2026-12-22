@@ -313,6 +313,7 @@ func (db *DB) commitSide(sc *splitScratch) error {
 		return nil
 	}
 	if _, err := db.w.Commit(sc.side); err != nil {
+		sc.side, sc.own = nil, nil // it keeps what it could not write; the next store fills a new one
 		return fmt.Errorf("hxdb: container slots: %w", err)
 	}
 	return nil

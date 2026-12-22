@@ -323,7 +323,9 @@ func (db *DB) StoreColumn(pos mcdb.ChunkPos, dim mcdb.Dimension, col *chunk.Colu
 	split := *col
 	split.BlockEntities = bes
 	col = &split
-	db.waitForRoom()
+	if err := db.waitForRoom(); err != nil {
+		return fmt.Errorf("hxdb: store column %v (%v): %w", pos, dim, err)
+	}
 	db.mu.Lock()
 	defer db.mu.Unlock()
 	if err := db.storeColumn(s, hx.Dimension(dim), hx.ChunkPos(pos), col); err != nil {

@@ -1,6 +1,7 @@
 package hx
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/helix-bedrock/world/chunk"
@@ -121,6 +122,7 @@ func (r *Round) DeleteChunk(dim Dimension, pos ChunkPos) error {
 	return nil
 }
 
+// reset empties the round, keeping its memory.
 func (r *Round) reset() {
 	r.b.Reset()
 	clear(r.newPlayers)
@@ -138,19 +140,28 @@ func (r *Round) DeleteLevel(key string) {
 }
 
 // Commit writes a round, with the block table entries its chunks added, and
-// returns its round number. The round is empty afterwards, ready for reuse,
-// whether or not the commit worked. It may be called from any goroutine;
+// returns its round number. A round on disk is empty afterwards, ready for
+// reuse, also when only the work after it failed. When nothing of it could be
+// written (round number 0 and an error: a full disk, a locked file) it keeps
+// its changes, so it can be committed again; only a round the store can never
+// take (store.ErrInvalidBatch) is emptied. It may be called from any goroutine;
 // commits run one at a time. A round that wrote level.dat then copies it to
 // the world's level.dat file for BDS tools; the copy in world.hx is the one
 // Helix reads.
 func (w *World) Commit(r *Round) (uint64, error) {
-	defer r.reset()
 	n := w.table.PutNew(&r.b, w.blocks)
 	round, err := w.s.Commit(&r.b)
-	if err != nil {
+	if err != nil && round == 0 {
+		if errors.Is(err, store.ErrInvalidBatch) {
+			r.reset()
+		}
 		return 0, fmt.Errorf("hx: commit: %w", err)
 	}
+	defer r.reset()
 	w.table.MarkSaved(n)
+	if err != nil {
+		return round, fmt.Errorf("hx: commit: %w", err)
+	}
 	if r.levelDat != nil {
 		if err := writeFileAtomic(w.LevelDatPath(), r.levelDat, !w.conf.Store.NoSync); err != nil {
 			return round, fmt.Errorf("hx: copy level.dat: %w", err)

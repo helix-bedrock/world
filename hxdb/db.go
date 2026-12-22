@@ -78,6 +78,12 @@ type DB struct {
 	committing pending
 	// spare is the round not being filled, reused.
 	spare *hx.Round
+	// stuck is a round whose commit failed, in committing until a later flush writes it:
+	// always before the round being filled, which holds newer writes. stuckErr is why it
+	// failed and stuckAt when it was last tried.
+	stuck    *hx.Round
+	stuckErr error
+	stuckAt  time.Time
 	// flushMu serialises flushes.
 	flushMu sync.Mutex
 
@@ -256,25 +262,39 @@ func (db *DB) grown() {
 	}
 }
 
+// stuckRetryEvery is how long column stores are refused after a failed commit before one of
+// them tries it again.
+const stuckRetryEvery = time.Second
+
 // waitForRoom holds a store back while the shared round is over twice its size: the store
-// commits it itself, so rounds stay bounded however fast columns come in.
-func (db *DB) waitForRoom() {
+// commits it itself, so rounds stay bounded however fast columns come in. While a round waits
+// for a disk that takes it, stores fail instead of filling memory: the caller keeps the
+// column and stores it again later.
+func (db *DB) waitForRoom() error {
 	db.mu.Lock()
-	over := db.round.Size() >= 2*db.conf.RoundSize
+	over, stuck := db.round.Size() >= 2*db.conf.RoundSize, db.stuck != nil
+	err, tried := db.stuckErr, time.Since(db.stuckAt) < stuckRetryEvery
 	db.mu.Unlock()
-	if !over {
-		return
+	switch {
+	case stuck && tried:
+		return err
+	case stuck || over:
+		return db.Flush()
 	}
-	if err := db.Flush(); err != nil {
-		db.conf.Log.Error("hxdb: " + err.Error())
-	}
+	return nil
 }
 
 // Flush commits everything stored so far. Stores may go on meanwhile: they
-// go into the next round.
+// go into the next round. What a failed flush could not write is kept and
+// written by the next one.
 func (db *DB) Flush() error {
 	db.flushMu.Lock()
 	defer db.flushMu.Unlock()
+	if db.stuck != nil {
+		if err := db.commit(db.stuck); err != nil {
+			return err
+		}
+	}
 	meta, metaChanged, err := db.meta.Encode()
 	if err != nil {
 		db.conf.Log.Error("hxdb: flush: " + err.Error())
@@ -292,29 +312,46 @@ func (db *DB) Flush() error {
 	db.held, db.committing = db.committing, db.held
 	db.mu.Unlock()
 
-	_, err = db.w.Commit(r)
-
-	db.mu.Lock()
-	db.committing.clear()
-	db.spare = r
-	db.mu.Unlock()
-	if err != nil {
+	if err := db.commit(r); err != nil {
 		if metaChanged {
 			db.meta.MarkDirty()
 		}
-		return fmt.Errorf("hxdb: flush: %w", err)
+		return err
 	}
 	return nil
 }
 
-// settle commits the rounds holding the chunk, if any, so a read sees it.
+// commit writes r, the round committing describes. A round the disk did not take stays in
+// stuck, and in committing for reads, until a later commit of it works. flushMu must be held.
+func (db *DB) commit(r *hx.Round) error {
+	_, err := db.w.Commit(r)
+	if err != nil {
+		err = fmt.Errorf("hxdb: flush: %w", err)
+	}
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	if r.Len() > 0 {
+		db.stuck, db.stuckErr, db.stuckAt = r, err, time.Now()
+		return err
+	}
+	db.committing.clear()
+	db.stuck, db.stuckErr = nil, nil
+	db.spare = r
+	return err
+}
+
+// settleChunk commits the rounds holding the chunk, if any, so a read sees it. It fails with
+// mcdb.ErrUnsaved while the disk does not take them.
 func (db *DB) settleChunk(id chunkID) error {
 	db.mu.Lock()
 	_, a := db.held.chunks[id]
 	_, b := db.committing.chunks[id]
 	db.mu.Unlock()
-	if a || b {
-		return db.Flush()
+	if !a && !b {
+		return nil
+	}
+	if err := db.Flush(); err != nil {
+		return fmt.Errorf("%w: %w", mcdb.ErrUnsaved, err)
 	}
 	return nil
 }

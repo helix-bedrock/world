@@ -52,10 +52,14 @@ type allocation struct {
 
 var errStreamSize = errors.New("store: stream body differs from its declared size")
 
+// ErrInvalidBatch is a batch Commit can never write, however often it is tried.
+var ErrInvalidBatch = errors.New("store: invalid batch")
+
 // Commit writes the batch as one save round and returns the round's number.
 // When it returns nil, the round is durable (unless NoSync) and visible to
-// every read; when it returns an error, nothing of it counts. The batch is
-// left sorted; Reset it before reuse.
+// every read; when it returns an error with round 0, nothing of it counts and
+// the same batch can be committed again. An error with a round number came
+// after the round was durable. The batch is left sorted; Reset it before reuse.
 func (s *Store) Commit(b *Batch) (uint64, error) {
 	s.commitMu.Lock()
 	defer s.commitMu.Unlock()
@@ -66,7 +70,7 @@ func (s *Store) Commit(b *Batch) (uint64, error) {
 		return 0, ErrReadOnly
 	}
 	if err := s.validate(b); err != nil {
-		return 0, err
+		return 0, fmt.Errorf("%w: %w", ErrInvalidBatch, err)
 	}
 	if b.Len() == 0 {
 		return s.round, nil

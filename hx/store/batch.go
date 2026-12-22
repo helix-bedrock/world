@@ -14,8 +14,8 @@ type Batch struct {
 	arena []byte
 }
 
-// OpenFunc opens the body of a streamed record. It is called once, during the
-// commit.
+// OpenFunc opens the body of a streamed record. It is called once by each commit
+// of the batch.
 type OpenFunc func() (io.ReadCloser, error)
 
 type op struct {
