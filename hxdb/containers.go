@@ -389,7 +389,7 @@ func (db *DB) storeLinked(s *scratch, pos mcdb.ChunkPos, dim mcdb.Dimension, col
 		if err := db.round.PutPlayer(hx.PlayerIDs(p.IDs), p.Data); err != nil {
 			return err
 		}
-		db.held.players[p.IDs] = struct{}{}
+		db.held.players[lasting(p.IDs)] = struct{}{}
 	}
 	return nil
 }

@@ -97,10 +97,20 @@ type DB struct {
 // pending is what a round holds that reads must see: chunks and players are
 // committed before they are read again, level keys are read from here.
 type pending struct {
-	chunks  map[chunkID]struct{}
+	chunks map[chunkID]struct{}
+	// players are there by their lasting IDs.
 	players map[mcdb.PlayerIDs]struct{}
 	// level holds level key writes; a nil value is a delete.
 	level map[string][]byte
+}
+
+// lasting are the IDs a player is told apart by: the MSA ID alone where there is one, as the
+// other changes with the device.
+func lasting(ids mcdb.PlayerIDs) mcdb.PlayerIDs {
+	if ids.MsaID != "" {
+		return mcdb.PlayerIDs{MsaID: ids.MsaID}
+	}
+	return ids
 }
 
 type chunkID struct {
@@ -296,6 +306,11 @@ func (db *DB) waitForRoom() error {
 func (db *DB) Flush() error {
 	db.flushMu.Lock()
 	defer db.flushMu.Unlock()
+	return db.flush()
+}
+
+// flush is Flush with flushMu held.
+func (db *DB) flush() error {
 	if db.stuck != nil {
 		if err := db.commit(db.stuck); err != nil {
 			return err
@@ -486,15 +501,34 @@ func (db *DB) ForEachLevel(prefix string, fn func(key string, value []byte) bool
 }
 
 // LoadPlayer returns the data of the player with these IDs, and false if the
-// player was never saved.
+// player was never saved. While the disk refuses a round holding the player, it
+// is read from there.
 func (db *DB) LoadPlayer(ids mcdb.PlayerIDs) (map[string]any, bool, error) {
 	db.mu.Lock()
-	_, a := db.held.players[ids]
-	_, b := db.committing.players[ids]
+	_, a := db.held.players[lasting(ids)]
+	_, b := db.committing.players[lasting(ids)]
 	db.mu.Unlock()
 	if a || b {
 		if err := db.Flush(); err != nil {
-			return nil, false, err
+			return db.waitingPlayer(ids)
+		}
+	}
+	return db.w.LoadPlayer(hx.PlayerIDs(ids))
+}
+
+// waitingPlayer is LoadPlayer while the disk refuses rounds: what it has of a player in one of
+// them is older, so the data comes from the round.
+func (db *DB) waitingPlayer(ids mcdb.PlayerIDs) (map[string]any, bool, error) {
+	db.flushMu.Lock()
+	defer db.flushMu.Unlock()
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	for _, r := range [...]*hx.Round{db.round, db.stuck} {
+		if r == nil {
+			continue
+		}
+		if data, ok, err := r.LoadPlayer(hx.PlayerIDs(ids)); ok || err != nil {
+			return data, ok, err
 		}
 	}
 	return db.w.LoadPlayer(hx.PlayerIDs(ids))
@@ -505,8 +539,8 @@ func (db *DB) LoadPlayer(ids mcdb.PlayerIDs) (map[string]any, bool, error) {
 // on disk.
 func (db *DB) StorePlayer(ids mcdb.PlayerIDs, data map[string]any) error {
 	db.mu.Lock()
-	_, a := db.held.players[ids]
-	_, b := db.committing.players[ids]
+	_, a := db.held.players[lasting(ids)]
+	_, b := db.committing.players[lasting(ids)]
 	db.mu.Unlock()
 	if a || b {
 		if err := db.Flush(); err != nil {
@@ -518,7 +552,7 @@ func (db *DB) StorePlayer(ids mcdb.PlayerIDs, data map[string]any) error {
 	if err := db.round.PutPlayer(hx.PlayerIDs(ids), data); err != nil {
 		return err
 	}
-	db.held.players[ids] = struct{}{}
+	db.held.players[lasting(ids)] = struct{}{}
 	db.grown()
 	return nil
 }

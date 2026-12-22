@@ -23,6 +23,15 @@ type PlayerIDs struct {
 	SelfSignedID string
 }
 
+// lasting are the IDs a player is told apart by: the MSA ID alone where there is one, as the
+// other changes with the device.
+func (ids PlayerIDs) lasting() PlayerIDs {
+	if ids.MsaID != "" {
+		return PlayerIDs{MsaID: ids.MsaID}
+	}
+	return ids
+}
+
 // playerLookup is a player_<id> record, fields in the order BDS writes them.
 type playerLookup struct {
 	MsaID        string `nbt:"MsaId"`
@@ -45,11 +54,33 @@ func (v view) LoadPlayer(ids PlayerIDs) (map[string]any, bool, error) {
 	if err != nil {
 		return nil, false, fmt.Errorf("hx: load player %v: %w", look.ServerID, err)
 	}
+	return decodePlayer(look, b)
+}
+
+// decodePlayer decodes the data record of the player look leads to.
+func decodePlayer(look playerLookup, b []byte) (map[string]any, bool, error) {
 	var data map[string]any
 	if err := nbt.UnmarshalEncoding(b, &data, nbt.LittleEndian); err != nil {
 		return nil, false, fmt.Errorf("hx: load player %v: %w", look.ServerID, err)
 	}
 	return data, true, nil
+}
+
+// LoadPlayer returns the player's data as this round will save it, and false when the round
+// does not hold the player: for reading a player whose round cannot be committed yet.
+func (r *Round) LoadPlayer(ids PlayerIDs) (map[string]any, bool, error) {
+	look, ok := r.newPlayers[ids.lasting()]
+	if !ok {
+		var err error
+		if look, ok, err = r.w.playerLookup(ids); !ok || err != nil {
+			return nil, false, err
+		}
+	}
+	b, ok := r.b.Value(r.w.players, []byte(look.ServerID))
+	if !ok {
+		return nil, false, nil
+	}
+	return decodePlayer(look, b)
 }
 
 // PutPlayer saves a player's data in the round, with its lookup records on
@@ -58,7 +89,7 @@ func (r *Round) PutPlayer(ids PlayerIDs, data map[string]any) error {
 	if ids.MsaID == "" && ids.SelfSignedID == "" {
 		return errors.New("hx: store player: no ID")
 	}
-	look, ok := r.newPlayers[ids]
+	look, ok := r.newPlayers[ids.lasting()]
 	if !ok {
 		var err error
 		if look, ok, err = r.w.playerLookup(ids); err != nil {
@@ -102,7 +133,7 @@ func (r *Round) putLookup(ids PlayerIDs, look *playerLookup, known bool) error {
 	if r.newPlayers == nil {
 		r.newPlayers = map[PlayerIDs]playerLookup{}
 	}
-	r.newPlayers[ids] = *look
+	r.newPlayers[ids.lasting()] = *look
 	return nil
 }
 

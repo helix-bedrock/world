@@ -17,7 +17,7 @@ type Round struct {
 	buf     []byte
 	scratch []byte
 	ow      ObjectsWriter
-	// newPlayers are players given lookup records in this round.
+	// newPlayers are players given lookup records in this round, by their lasting IDs.
 	newPlayers map[PlayerIDs]playerLookup
 	// levelDat is set when the round writes level.dat.
 	levelDat []byte
@@ -122,8 +122,8 @@ func (r *Round) DeleteChunk(dim Dimension, pos ChunkPos) error {
 	return nil
 }
 
-// reset empties the round, keeping its memory.
-func (r *Round) reset() {
+// Reset empties the round, keeping its memory for the next one.
+func (r *Round) Reset() {
 	r.b.Reset()
 	clear(r.newPlayers)
 	r.levelDat = nil
@@ -153,11 +153,11 @@ func (w *World) Commit(r *Round) (uint64, error) {
 	round, err := w.s.Commit(&r.b)
 	if err != nil && round == 0 {
 		if errors.Is(err, store.ErrInvalidBatch) {
-			r.reset()
+			r.Reset()
 		}
 		return 0, fmt.Errorf("hx: commit: %w", err)
 	}
-	defer r.reset()
+	defer r.Reset()
 	w.table.MarkSaved(n)
 	if err != nil {
 		return round, fmt.Errorf("hx: commit: %w", err)

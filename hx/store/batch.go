@@ -98,6 +98,18 @@ func (b *Batch) Delete(f FileID, key []byte) {
 	b.ops = append(b.ops, o)
 }
 
+// Value returns the value the batch puts under key in file f, valid until Reset, and false when
+// it puts none there or a streamed or raw one. It looks at every write: for the rare read of what
+// waits to be committed.
+func (b *Batch) Value(f FileID, key []byte) ([]byte, bool) {
+	for i := len(b.ops) - 1; i >= 0; i-- {
+		if o := &b.ops[i]; o.file == f && bytes.Equal(o.key, key) {
+			return o.value, !o.del && !o.raw && o.open == nil
+		}
+	}
+	return nil, false
+}
+
 func (b *Batch) newOp(f FileID, kind byte, key []byte) op {
 	return op{file: f, kind: kind, key: b.keep(key)}
 }
