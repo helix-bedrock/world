@@ -16,11 +16,6 @@ import (
 func TestFailedFlushKeepsRound(t *testing.T) {
 	reg, dir := newTestRegistry(), t.TempDir()
 	db := openTest(t, dir, reg)
-	// A file where the dimension's folder belongs: nothing can be written under it.
-	block := filepath.Join(db.World().Dir(), "nether")
-	if err := os.WriteFile(block, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	column := func(b uint32) *chunk.Column {
 		r, _ := mcdb.Nether.Range()
 		c := chunk.New(reg, r)
@@ -32,6 +27,11 @@ func TestFailedFlushKeepsRound(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := db.StoreLevel("helix_test", []byte("old")); err != nil {
+		t.Fatal(err)
+	}
+	// A file where the dimension's folder belongs: nothing can be written under it.
+	block := filepath.Join(db.World().Dir(), "nether")
+	if err := os.WriteFile(block, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Flush(); err == nil {
