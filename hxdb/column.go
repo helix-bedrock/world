@@ -277,10 +277,10 @@ func (db *DB) decodeTicks(data []byte, dim hx.Dimension, pos hx.ChunkPos) ([]chu
 	return chunk.DecodeTicks(data, bpe, [2]int32{pos[0], pos[1]}, r, db.conf.Log)
 }
 
-// appendTicks appends a chunk's tick queue, encoded as BDS stores it, to dst.
+// appendTicks appends a chunk's tick queue to dst: as BDS stores it, or packed if it is long.
 func (db *DB) appendTicks(dst []byte, tick int64, updates []chunk.ScheduledBlockUpdate) ([]byte, error) {
 	bpe := chunk.BlockPaletteEncoding{Blocks: db.conf.Blocks, Upgrader: db.conf.Upgrader}
-	return chunk.AppendTicks(dst, bpe, int32(tick), updates) //nolint:gosec // BDS stores the tick as int32
+	return chunk.AppendStoredTicks(dst, bpe, int32(tick), updates) //nolint:gosec // BDS stores the tick as int32
 }
 
 // blockPosFromNBT reads a block entity's or tick's x, y and z.

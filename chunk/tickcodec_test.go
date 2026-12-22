@@ -105,7 +105,7 @@ func TestDecodeTicksFastMatchesSlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, data := range [][]byte{enc, extra} {
-		fast, cur, _, _, err := decodeTicksFast(data, bpe, pos, testRange, func(error) {})
+		fast, cur, _, err := decodeTicksFast(data, bpe, pos, testRange, func(error) {})
 		if err != nil {
 			t.Fatalf("case %d: fast path refused: %v", i, err)
 		}
@@ -119,7 +119,7 @@ func TestDecodeTicksFastMatchesSlow(t *testing.T) {
 	}
 	// A coordinate of the wrong type goes to the general decoder.
 	odd, _ := nbt.MarshalEncoding(map[string]any{nbtkey.TickList: []map[string]any{{nbtkey.X: int16(1)}}}, nbt.LittleEndian)
-	if _, _, _, _, err := decodeTicksFast(odd, bpe, pos, testRange, func(error) {}); err == nil {
+	if _, _, _, err := decodeTicksFast(odd, bpe, pos, testRange, func(error) {}); err == nil {
 		t.Fatal("fast path read a short x")
 	}
 }

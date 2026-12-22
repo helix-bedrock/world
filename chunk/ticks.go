@@ -9,27 +9,31 @@ import (
 	"github.com/helix-bedrock/world/nbtkey"
 )
 
-// MaxTicks is the most entries a valid saved tick queue of a chunk in a dimension of range r
-// can hold: one tick per block position and layer, each with a later tick it still waits for
-// (as Helix saves a merged tick). No queue that ran can be longer, so a list past it came from
-// a damaged or hostile file and the rest is left out instead of filling memory.
-func MaxTicks(r cube.Range) int {
-	const layers, timesPerTick = 2, 2
-	return 16 * 16 * (r.Height() + 1) * layers * timesPerTick
+// tickInside reports whether p is in the chunk at pos of a dimension of range r.
+func tickInside(p cube.Pos, pos [2]int32, r cube.Range) bool {
+	return p[0]>>4 == int(pos[0]) && p[2]>>4 == int(pos[1]) && p[1] >= r[0] && p[1] <= r[1]
 }
 
-// DecodeTicks reads a tick queue as BDS stores it (currentTick and tickList) for the chunk at
-// pos in a dimension of range r. The list is decoded one entry at a time, entries outside the
-// chunk are left out, and at most MaxTicks are kept, so a file cannot make it use more memory
-// than a full chunk of ticks. Problems with single entries are logged on log, not returned.
+// DecodeTicks reads a tick queue as BDS stores it (currentTick and tickList), or packed by
+// AppendStoredTicks, for the chunk at pos in a dimension of range r. Entries outside the chunk
+// are left out. However many ticks a queue holds, all are kept: machines run on such backlogs.
+// Problems with single entries are logged on log, not returned.
 func DecodeTicks(data []byte, bpe BlockPaletteEncoding, pos [2]int32, r cube.Range, log *slog.Logger) ([]ScheduledBlockUpdate, int64, error) {
-	if updates, current, outside, over, err := decodeTicksFast(data, bpe, pos, r, func(err error) {
+	decode, packed := decodeTicksFast, len(data) > 0 && data[0] == packedTicks
+	if packed {
+		decode = decodePacked
+	}
+	updates, current, outside, err := decode(data, bpe, pos, r, func(err error) {
 		log.Error("tick queue: decode block state: " + err.Error())
-	}); err == nil {
-		if outside > 0 || over {
-			log.Warn("tick queue: entries left out", "chunk", pos, "outside", outside, "past limit", over, "limit", MaxTicks(r))
+	})
+	switch {
+	case err == nil:
+		if outside > 0 {
+			log.Warn("tick queue: entries left out", "chunk", pos, "outside", outside)
 		}
 		return updates, int64(current), nil
+	case packed:
+		return nil, 0, err
 	}
 	return decodeTicksSlow(data, bpe, pos, r, log)
 }
@@ -42,16 +46,11 @@ func decodeTicksSlow(data []byte, bpe BlockPaletteEncoding, pos [2]int32, r cube
 		return nil, 0, fmt.Errorf("read nbt: %w", err)
 	}
 	current, _ := head[nbtkey.CurrentTick].(int32)
-	limit := MaxTicks(r)
 	var updates []ScheduledBlockUpdate
-	outside, over := 0, false
+	outside := 0
 	err = nbt.EachListCompound(data, nbt.LittleEndian, nbtkey.TickList, func(m map[string]any) bool {
-		if len(updates) >= limit {
-			over = true
-			return false
-		}
 		p := tickPos(m)
-		if p[0]>>4 != int(pos[0]) || p[2]>>4 != int(pos[1]) || p[1] < r[0] || p[1] > r[1] {
+		if !tickInside(p, pos, r) {
 			outside++
 			return true
 		}
@@ -68,8 +67,8 @@ func decodeTicksSlow(data []byte, bpe BlockPaletteEncoding, pos [2]int32, r cube
 	if err != nil {
 		return nil, 0, fmt.Errorf("read tick list: %w", err)
 	}
-	if outside > 0 || over {
-		log.Warn("tick queue: entries left out", "chunk", pos, "outside", outside, "past limit", over, "limit", limit)
+	if outside > 0 {
+		log.Warn("tick queue: entries left out", "chunk", pos, "outside", outside)
 	}
 	return updates, int64(current), nil
 }

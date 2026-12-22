@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/helix-bedrock/world/chunk"
 	"github.com/helix-bedrock/world/dbkey"
 	"github.com/helix-bedrock/world/hx"
 	"github.com/helix-bedrock/world/lsm"
@@ -189,7 +190,13 @@ func (ex *exporter) chunkObjects(id chunkID) error {
 		return fmt.Errorf("convert: objects of chunk %v: %w", id, err)
 	}
 	for _, k := range o.Keys {
-		ex.put(ex.chunkKey(id, k.Tag), k.Value)
+		v := k.Value
+		if k.Tag == hx.TagPendingTicks || k.Tag == hx.TagRandomTicks {
+			if v, err = chunk.UnpackTicks(v); err != nil {
+				return fmt.Errorf("convert: chunk %v: %w", id, err)
+			}
+		}
+		ex.put(ex.chunkKey(id, k.Tag), v)
 	}
 	if len(o.BlockEntities) > 0 {
 		if err := ex.blockEntities(id, o.BlockEntities); err != nil {

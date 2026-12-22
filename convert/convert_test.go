@@ -13,11 +13,13 @@ import (
 	"time"
 
 	"github.com/helix-bedrock/protocol/nbt"
+	"github.com/helix-bedrock/world/chunk"
 	"github.com/helix-bedrock/world/dbkey"
 	"github.com/helix-bedrock/world/hx"
 	"github.com/helix-bedrock/world/hx/store"
 	"github.com/helix-bedrock/world/lsm"
 	"github.com/helix-bedrock/world/mcdb"
+	"github.com/helix-bedrock/world/nbtkey"
 )
 
 func mustNBT(t *testing.T, v any) []byte {
@@ -335,4 +337,45 @@ func TestBDSWorld(t *testing.T) {
 		})
 	}
 	t.Logf("%d chunks, %d sub chunks, %d kept raw, %d block states", chunks, subs, raw, w.Blocks().Len())
+}
+
+// TestExportUnpacksTicks checks that a tick queue stored packed leaves in the form BDS reads.
+func TestExportUnpacksTicks(t *testing.T) {
+	// Clock 9, one empty block state, one block at 20, 5, -30, one tick due at 12.
+	packed := []byte{1, 9, 0, 0, 0, 1, 1, 0, 1, 40, 10, 59, 0, 1, 0, 24}
+	plain, err := chunk.UnpackTicks(packed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := map[string]any{}; nbt.UnmarshalEncoding(plain, &m, nbt.LittleEndian) != nil || m[nbtkey.CurrentTick] != int32(9) {
+		t.Fatalf("unpacked to %x", plain)
+	}
+	world := func(queue []byte) string {
+		dir := t.TempDir()
+		testBDSWorld(t, dir)
+		db, err := lsm.Open(filepath.Join(dir, "db"), lsm.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var b lsm.Batch
+		for _, tag := range []byte{hx.TagPendingTicks, hx.TagRandomTicks} {
+			b.Put(chunkKey(chunkID{pos: hx.ChunkPos{1, -2}}, tag), queue)
+		}
+		if err := db.Write(&b); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	hxDir, out := t.TempDir(), t.TempDir()
+	opts := Options{Store: store.Options{NoSync: true}}
+	if err := Import(world(packed), hxDir, opts); err != nil {
+		t.Fatal(err)
+	}
+	if err := Export(hxDir, out, opts); err != nil {
+		t.Fatal(err)
+	}
+	sameDB(t, filepath.Join(world(plain), "db"), filepath.Join(out, "db"))
 }

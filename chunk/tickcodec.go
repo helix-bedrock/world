@@ -49,43 +49,52 @@ func EncodeTicks(bpe BlockPaletteEncoding, tick int32, updates []ScheduledBlockU
 // away can reuse one buffer.
 func AppendTicks(dst []byte, bpe BlockPaletteEncoding, tick int32, updates []ScheduledBlockUpdate) ([]byte, error) {
 	states := map[uint32][]byte{}
-	size := 3 + 3 + len(nbtkey.CurrentTick) + 4 + 3 + len(nbtkey.TickList) + 5 + 1
+	size := tickQueueFixed
 	for _, u := range updates {
 		s, ok := states[u.Block]
 		if !ok {
-			b, err := nbt.MarshalEncoding(bpe.EncodeBlockState(u.Block), nbt.LittleEndian)
-			if err != nil {
+			var err error
+			if s, err = tickStatePayload(bpe, u.Block); err != nil {
 				return nil, err
 			}
-			// Drop the root's type byte and empty name: the payload follows
-			// the blockState field's own head.
-			s = b[3:]
 			states[u.Block] = s
 		}
 		size += tickEntryFixed + len(s)
 	}
-	b := slices.Grow(dst, size)
+	b := appendTickQueueHead(slices.Grow(dst, size), tick, len(updates))
+	for _, u := range updates {
+		b = appendTickEntry(b, states[u.Block], u.Pos, u.Tick)
+	}
+	return append(b, tagEnd), nil
+}
+
+// appendTickQueueHead appends a queue up to its first entry: its clock and its list of n.
+func appendTickQueueHead(b []byte, tick int32, n int) []byte {
 	b = append(b, tagCompound, 0, 0)
 	b = appendHead(b, tagInt, nbtkey.CurrentTick)
 	b = binary.LittleEndian.AppendUint32(b, uint32(tick)) //nolint:gosec // two's complement, as NBT stores it
 	b = appendHead(b, tagList, nbtkey.TickList)
 	b = append(b, tagCompound)
-	b = binary.LittleEndian.AppendUint32(b, uint32(len(updates))) //nolint:gosec // a chunk's queue is far below 2^31
-	for _, u := range updates {
-		b = appendHead(b, tagCompound, nbtkey.BlockState)
-		b = append(b, states[u.Block]...)
-		b = appendHead(b, tagLong, nbtkey.Time)
-		b = binary.LittleEndian.AppendUint64(b, uint64(u.Tick)) //nolint:gosec // two's complement
-		b = appendHead(b, tagInt, nbtkey.X)
-		b = binary.LittleEndian.AppendUint32(b, uint32(int32(u.Pos[0]))) //nolint:gosec // block coordinates fit in int32
-		b = appendHead(b, tagInt, nbtkey.Y)
-		b = binary.LittleEndian.AppendUint32(b, uint32(int32(u.Pos[1]))) //nolint:gosec // block coordinates fit in int32
-		b = appendHead(b, tagInt, nbtkey.Z)
-		b = binary.LittleEndian.AppendUint32(b, uint32(int32(u.Pos[2]))) //nolint:gosec // block coordinates fit in int32
-		b = append(b, tagEnd)
-	}
-	return append(b, tagEnd), nil
+	return binary.LittleEndian.AppendUint32(b, uint32(n)) //nolint:gosec // a chunk's queue is far below 2^31
 }
+
+// appendTickEntry appends a tick at pos due at time, for the block state with that payload.
+func appendTickEntry(b, state []byte, pos cube.Pos, time int64) []byte {
+	b = appendHead(b, tagCompound, nbtkey.BlockState)
+	b = append(b, state...)
+	b = appendHead(b, tagLong, nbtkey.Time)
+	b = binary.LittleEndian.AppendUint64(b, uint64(time)) //nolint:gosec // two's complement
+	b = appendHead(b, tagInt, nbtkey.X)
+	b = binary.LittleEndian.AppendUint32(b, uint32(int32(pos[0]))) //nolint:gosec // block coordinates fit in int32
+	b = appendHead(b, tagInt, nbtkey.Y)
+	b = binary.LittleEndian.AppendUint32(b, uint32(int32(pos[1]))) //nolint:gosec // block coordinates fit in int32
+	b = appendHead(b, tagInt, nbtkey.Z)
+	b = binary.LittleEndian.AppendUint32(b, uint32(int32(pos[2]))) //nolint:gosec // block coordinates fit in int32
+	return append(b, tagEnd)
+}
+
+// tickQueueFixed is the length of a queue without its entries.
+var tickQueueFixed = 3 + 3 + len(nbtkey.CurrentTick) + 4 + 3 + len(nbtkey.TickList) + 5 + 1
 
 // tickEntryFixed is the length of a tick entry without its block state payload.
 var tickEntryFixed = 3 + len(nbtkey.BlockState) + 3 + len(nbtkey.Time) + 8 +
@@ -213,54 +222,53 @@ func (r *tickReader) skip(t byte, depth int) error {
 // of compounds with an Int x, y and z, a Long time and a Compound blockState.
 // Each distinct block state is decoded once. Fields of other names are skipped,
 // as the general decoder ignores them; anything else returns errTickLayout.
-func decodeTicksFast(data []byte, bpe BlockPaletteEncoding, pos [2]int32, r cube.Range, report func(error)) (updates []ScheduledBlockUpdate, current int32, outside int, over bool, err error) {
+func decodeTicksFast(data []byte, bpe BlockPaletteEncoding, pos [2]int32, r cube.Range, report func(error)) (updates []ScheduledBlockUpdate, current int32, outside int, err error) {
 	rd := &tickReader{b: data}
 	if t, _, err := rd.head(); err != nil || t != tagCompound {
-		return nil, 0, 0, false, errTickLayout
+		return nil, 0, 0, errTickLayout
 	}
 	states := map[string]tickState{}
 	var state []byte
-	limit := MaxTicks(r)
 	listSeen := false
 	for {
 		t, name, err := rd.head()
 		if err != nil {
-			return nil, 0, 0, false, err
+			return nil, 0, 0, err
 		}
 		switch {
 		case t == tagEnd:
-			return updates, current, outside, over, nil
+			return updates, current, outside, nil
 		case string(name) == nbtkey.CurrentTick:
 			if t != tagInt {
-				return nil, 0, 0, false, errTickLayout
+				return nil, 0, 0, errTickLayout
 			}
 			if current, err = rd.int32(); err != nil {
-				return nil, 0, 0, false, err
+				return nil, 0, 0, err
 			}
 			continue
 		case string(name) != nbtkey.TickList || t != tagList:
 			if string(name) == nbtkey.TickList {
-				return nil, 0, 0, false, errTickLayout
+				return nil, 0, 0, errTickLayout
 			}
 			if err := rd.skip(t, 1); err != nil {
-				return nil, 0, 0, false, err
+				return nil, 0, 0, err
 			}
 			continue
 		}
 		if listSeen {
-			return nil, 0, 0, false, errTickLayout
+			return nil, 0, 0, errTickLayout
 		}
 		listSeen = true
 		elem, err := rd.byte()
 		if err != nil {
-			return nil, 0, 0, false, err
+			return nil, 0, 0, err
 		}
 		n, err := rd.int32()
 		if err != nil || n < 0 || (n > 0 && elem != tagCompound) {
-			return nil, 0, 0, false, errTickLayout
+			return nil, 0, 0, errTickLayout
 		}
 		if n > 0 {
-			updates = make([]ScheduledBlockUpdate, 0, min(int(n), limit))
+			updates = make([]ScheduledBlockUpdate, 0, min(int(n), len(data)/tickEntryFixed))
 		}
 		for range int(n) {
 			var x, y, z int32
@@ -269,7 +277,7 @@ func decodeTicksFast(data []byte, bpe BlockPaletteEncoding, pos [2]int32, r cube
 			for {
 				ft, fname, err := rd.head()
 				if err != nil {
-					return nil, 0, 0, false, err
+					return nil, 0, 0, err
 				}
 				if ft == tagEnd {
 					break
@@ -284,48 +292,39 @@ func decodeTicksFast(data []byte, bpe BlockPaletteEncoding, pos [2]int32, r cube
 					v = &z
 				case nbtkey.Time:
 					if ft != tagLong {
-						return nil, 0, 0, false, errTickLayout
+						return nil, 0, 0, errTickLayout
 					}
 					b, err := rd.take(8)
 					if err != nil {
-						return nil, 0, 0, false, err
+						return nil, 0, 0, err
 					}
 					tick = int64(binary.LittleEndian.Uint64(b)) //nolint:gosec // two's complement
 					continue
 				case nbtkey.BlockState:
 					if ft != tagCompound {
-						return nil, 0, 0, false, errTickLayout
+						return nil, 0, 0, errTickLayout
 					}
 					start := rd.off
 					if err := rd.skip(tagCompound, 1); err != nil {
-						return nil, 0, 0, false, err
+						return nil, 0, 0, err
 					}
 					state = data[start:rd.off]
 					continue
 				default:
 					if err := rd.skip(ft, 1); err != nil {
-						return nil, 0, 0, false, err
+						return nil, 0, 0, err
 					}
 					continue
 				}
 				if ft != tagInt {
-					return nil, 0, 0, false, errTickLayout
+					return nil, 0, 0, errTickLayout
 				}
 				if *v, err = rd.int32(); err != nil {
-					return nil, 0, 0, false, err
+					return nil, 0, 0, err
 				}
 			}
-			if over {
-				continue
-			}
-			if len(updates) >= limit {
-				// The general decoder stops reading here; the rest of the
-				// list is still walked so a malformed tail is caught alike.
-				over = true
-				continue
-			}
 			p := cube.Pos{int(x), int(y), int(z)}
-			if p[0]>>4 != int(pos[0]) || p[2]>>4 != int(pos[1]) || p[1] < r[0] || p[1] > r[1] {
+			if !tickInside(p, pos, r) {
 				outside++
 				continue
 			}
