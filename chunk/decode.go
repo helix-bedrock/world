@@ -59,7 +59,7 @@ func NetworkDecodeBuffer(br BlockRegistry, buf *bytes.Buffer, count int, r cube.
 				// This should never happen and there is no way to handle this.
 				return nil, fmt.Errorf("first biome storage pointed to previous one")
 			}
-			b = last
+			b, c.aliasedBiomes = last, true
 		} else {
 			last = b
 		}
@@ -185,6 +185,7 @@ func decodeBiomes(buf *bytes.Buffer, c *Chunk, e Encoding) error {
 			}
 			c.biomes[i] = b
 		}
+		c.CompactBiomes()
 	}
 	return nil
 }

@@ -195,13 +195,7 @@ func (storage *PalettedStorage) compact() {
 	}
 
 	usedIndices := make([]bool, storage.palette.Len())
-	for x := byte(0); x < 16; x++ {
-		for y := byte(0); y < 16; y++ {
-			for z := byte(0); z < 16; z++ {
-				usedIndices[storage.paletteIndex(x, y, z)] = true
-			}
-		}
-	}
+	storage.usedValues(usedIndices)
 
 	usedCount := 0
 	allUsed := true
@@ -232,7 +226,7 @@ func (storage *PalettedStorage) compact() {
 	// way, because all values will be at a different index with a different length.
 	newStorage := newPalettedStorage(make([]uint32, size.uint32s()), newPalette(size, newRuntimeIDs))
 
-	for x := byte(0); x < 16; x++ {
+	for x := byte(0); size != 0 && x < 16; x++ {
 		for y := byte(0); y < 16; y++ {
 			for z := byte(0); z < 16; z++ {
 				// Replace all usages of the old palette indexes with the new indexes using the map we

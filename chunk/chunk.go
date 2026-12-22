@@ -35,6 +35,9 @@ type Chunk struct {
 	// chunk was decoded; BDS writes the "copy previous" marker for the rest.
 	// Zero for a chunk that was not decoded.
 	biomeSections int
+	// aliasedBiomes is set once sections may share one biome storage: the next
+	// write to such a section copies it first.
+	aliasedBiomes bool
 	// shared marks, per section, the sub chunk and biome storage that a
 	// Snapshot still shares: the next write to it copies it first.
 	shared []uint8
@@ -143,10 +146,13 @@ func (chunk *Chunk) WritableSub(index int) *SubChunk {
 }
 
 // writableBiomes returns the biome storage at index for writing, copying it
-// first if a Snapshot shares it.
+// first if a Snapshot or another section shares it.
 func (chunk *Chunk) writableBiomes(index int) *PalettedStorage {
-	if chunk.shared != nil && chunk.shared[index]&sharedBiome != 0 {
+	shared := chunk.shared != nil && chunk.shared[index]&sharedBiome != 0
+	if shared || chunk.biomeAliased(index) {
 		chunk.biomes[index] = chunk.biomes[index].Clone()
+	}
+	if shared {
 		chunk.shared[index] &^= sharedBiome
 	}
 	return chunk.biomes[index]
