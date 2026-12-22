@@ -36,6 +36,7 @@ package you touch and update it when behaviour changes.
 - `hxdb`: `hx` behind mcdb's store interfaces; split containers, linked stores, staged loads.
 - `convert`: lossless BDS <-> Helix world conversion (`TestRoundTrip`, `TestBDSWorld`).
 - `chunk`, `blockupgrader`: chunk encoding, palettes, legacy and pmmp state upgrades.
+- `itemupgrader`: current names of items from old worlds (pmmp's item schemas).
 - `mcdb`, `mcdb/leveldat`: BDS-format world provider and `level.dat`.
 - `cube`: `Pos`, `Range`, `Face`.
 - `nbtkey`, `dbkey`: public NBT keys and block entity ids, and LevelDB keys; leaf packages, no imports.

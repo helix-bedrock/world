@@ -13,6 +13,7 @@ import (
 
 	"github.com/helix-bedrock/protocol/nbt"
 	"github.com/helix-bedrock/world/blockupgrader"
+	"github.com/helix-bedrock/world/nbtkey"
 )
 
 // legacyBlockEntry is a block entry as saved before Bedrock 1.13: a name and
@@ -21,6 +22,10 @@ type legacyBlockEntry struct {
 	Name string `nbt:"name"`
 	Meta int16  `nbt:"meta"`
 }
+
+// firstStateVersion is the block version of 1.13, the first with block states in place of
+// aux values.
+const firstStateVersion = 17694723
 
 // legacyMappingsData maps pre-1.13 entries to 1.13 block states. It is never
 // written to.
@@ -70,4 +75,36 @@ func (u *Upgrader) upgradeLegacyEntry(name string, meta int16) (blockEntry, bool
 		entry, ok = u.legacy[legacyBlockEntry{Name: name}]
 	}
 	return entry, ok
+}
+
+// UpgradeState returns a saved block state ({name, states, version}, or {name, val} from
+// before 1.13) as the current version saves it, for states kept outside chunks, such as a
+// block item's. A state nothing changed since comes back as the same map; m itself is never
+// changed.
+func (u *Upgrader) UpgradeState(m map[string]any) (map[string]any, error) {
+	name, _ := m[nbtkey.BlockName].(string)
+	version, _ := m[nbtkey.Version].(int32)
+	if version >= firstStateVersion {
+		if !u.blocks.Outdated(name, version) {
+			return m, nil
+		}
+		states, _ := m[nbtkey.States].(map[string]any)
+		return stateNBT(u.blocks.Upgrade(blockupgrader.BlockState{Name: name, Properties: states, Version: version})), nil
+	}
+	meta, _ := m["val"].(int16)
+	return u.LegacyState(name, meta)
+}
+
+// LegacyState returns the current saved form of a block of 1.12 or older.
+func (u *Upgrader) LegacyState(name string, meta int16) (map[string]any, error) {
+	e, ok := u.upgradeLegacyEntry(name, meta)
+	if !ok {
+		return nil, fmt.Errorf("cannot find mapping for legacy block entry: %v, %v", name, meta)
+	}
+	return stateNBT(u.blocks.Upgrade(blockupgrader.BlockState{Name: e.Name, Properties: e.State, Version: e.Version})), nil
+}
+
+// stateNBT is an upgraded state in its saved form.
+func stateNBT(s blockupgrader.BlockState) map[string]any {
+	return map[string]any{nbtkey.BlockName: s.Name, nbtkey.States: s.Properties, nbtkey.Version: CurrentBlockVersion}
 }

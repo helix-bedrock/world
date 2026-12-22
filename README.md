@@ -72,6 +72,7 @@ return it.Error()
 | [`leveldb`](leveldb) | LevelDB with Bedrock's zlib and raw deflate compression (goleveldb with fixes, no panics) |
 | [`chunk`](chunk) | Chunks and sub chunks in memory, palettes, block storage, disk and network encoding |
 | [`blockupgrader`](blockupgrader) | Upgrades block states saved by older Bedrock versions (pmmp's upgrade schemas) |
+| [`itemupgrader`](itemupgrader) | Gives items saved by older Bedrock versions their current names (pmmp's upgrade schemas) |
 | [`mcdb`](mcdb) | The world provider, one-to-one with BDS 1.26.60: chunks, entities, block entities, chunk metadata, level keys, players, plugin namespaces, 5-second batched writes; pluggable through `KV`, `WorldStore` and `PlayerStore` |
 | [`mcdb/leveldat`](mcdb/leveldat) | Reading and writing `level.dat`, keeping fields it does not know |
 | [`hx`](hx), [`hx/store`](hx/store) | Helix's own world format and its record store, with backups |

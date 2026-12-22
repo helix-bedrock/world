@@ -88,6 +88,9 @@ Package-by-package map of the library. Not loaded into agent context; search it 
   `spawnarea.go` decodes and encodes the structure spawn area key
   (`dbkey.TagHardcodedSpawners`), which the stores keep raw in `Column.Extra`.
 - `blockupgrader`: applies pmmp's block upgrade schemas in `schemas/`.
+- `itemupgrader`: current names of old items from pmmp's item upgrade schemas in
+  `schemas/`, worked out once in `New`; also the blocks of 1.12's block items and the
+  numbers items had before 1.6. An old item's block goes through `chunk.Upgrader.UpgradeState`.
 - `mcdb`: the world provider, one-to-one with the keys of BDS 1.26.70.
   Chunk tags and actor keys in `keys.go`, level keys in `levelkeys.go`, the POI keys of 1.26.70 in `poi.go` (`poi_types`,
   `poi.<dim>.regions` and `poi.<dim>.regions.<x>.<z>`: raw binary, kept and

@@ -37,6 +37,8 @@ type BlockState struct {
 // safe to call from any goroutine once registration is finished.
 type Upgrader struct {
 	schemas []schema
+	// changed is the newest schema that changes each block name.
+	changed map[string]int32
 }
 
 // New returns an Upgrader with every embedded schema registered.
@@ -77,7 +79,31 @@ func (u *Upgrader) Register(r io.Reader) error {
 		return err
 	}
 	u.schemas = append(u.schemas, s)
+	if u.changed == nil {
+		u.changed = map[string]int32{}
+	}
+	markChanged(u.changed, s.id, s.renamedIDs)
+	markChanged(u.changed, s.id, s.addedProperties)
+	markChanged(u.changed, s.id, s.removedProperties)
+	markChanged(u.changed, s.id, s.renamedProperties)
+	markChanged(u.changed, s.id, s.flattenedProperties)
+	markChanged(u.changed, s.id, s.remappedPropertyValues)
+	markChanged(u.changed, s.id, s.remappedStates)
 	return nil
+}
+
+// markChanged notes that the schema with this id changes every block in blocks.
+func markChanged[V any](changed map[string]int32, id int32, blocks map[string]V) {
+	for name := range blocks {
+		changed[name] = max(changed[name], id)
+	}
+}
+
+// Outdated reports whether Upgrade may change a state of the block called name that was
+// saved by the given version.
+func (u *Upgrader) Outdated(name string, version int32) bool {
+	id, ok := u.changed[name]
+	return ok && version <= id
 }
 
 // Upgrade returns state upgraded through every newer schema. A state that is
