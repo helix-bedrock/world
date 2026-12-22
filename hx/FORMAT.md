@@ -93,6 +93,11 @@ A format version byte (1), the number of payload records the chunk has
 | 3 | block entity | a shell, in the order of BDS's `1` value (compounds back to back) |
 | 4 | digp | empty: the chunk has a `digp` key, also with no entities |
 
+A tick queue of 4,096 ticks or more is stored packed in place of BDS's form; its value starts with
+byte 1, not a compound tag (`chunk/tickpack.go`). A Helix from before 2026-12-22 cannot read that:
+it logs "load chunk", shows newly generated terrain there and never saves over the chunk, so nothing
+is lost and a newer Helix reads it again. A form this version does not know is refused the same way.
+
 Every other BDS chunk key goes in the terrain record.
 
 **Shell**: cut count (varint); per cut, in order: where the field starts in

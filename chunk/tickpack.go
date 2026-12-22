@@ -30,6 +30,10 @@ const (
 // not list.
 var errPackedTicks = errors.New("tick queue: damaged packed form")
 
+// errTickForm is returned for a tick queue in a form this version does not know, such as one a
+// later version wrote.
+var errTickForm = errors.New("tick queue: unknown form")
+
 // AppendStoredTicks appends a tick queue to dst for a store of our own: as AppendTicks writes
 // it, or packed when it is long. DecodeTicks reads both and UnpackTicks gives BDS's form back.
 func AppendStoredTicks(dst []byte, bpe BlockPaletteEncoding, tick int32, updates []ScheduledBlockUpdate) ([]byte, error) {
@@ -177,7 +181,8 @@ func (q *packedQueue) count(size int) (int, error) {
 	return int(v), nil //nolint:gosec // at most a length
 }
 
-// each calls fn for every tick in order with the number of its block and its time.
+// each calls fn for every tick in order with the number of its block and its time. Bytes after
+// the last one are an error: they would be lost.
 func (q *packedQueue) each(fn func(block int, time int64)) error {
 	var time int64
 	for range q.n {
@@ -191,6 +196,9 @@ func (q *packedQueue) each(fn func(block int, time int64)) error {
 		}
 		time += d
 		fn(int(b), time) //nolint:gosec // below a length
+	}
+	if len(q.rest) != 0 {
+		return errPackedTicks
 	}
 	return nil
 }
@@ -221,10 +229,13 @@ func decodePacked(data []byte, bpe BlockPaletteEncoding, pos [2]int32, r cube.Ra
 }
 
 // UnpackTicks returns a tick queue AppendStoredTicks wrote as BDS stores it: data itself unless
-// it is packed.
+// it is packed. A form it does not know is an error.
 func UnpackTicks(data []byte) ([]byte, error) {
-	if len(data) == 0 || data[0] != packedTicks {
+	switch {
+	case len(data) == 0 || data[0] == tagCompound:
 		return data, nil
+	case data[0] != packedTicks:
+		return nil, errTickForm
 	}
 	q, err := readPacked(data)
 	if err != nil {

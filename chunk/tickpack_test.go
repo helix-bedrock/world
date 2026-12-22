@@ -59,6 +59,28 @@ func TestStoredTicks(t *testing.T) {
 	}
 }
 
+// TestUnknownTickForm checks that a queue in a form of a later version is refused, by the reader
+// and by the export, so its ticks are never lost without a word.
+func TestUnknownTickForm(t *testing.T) {
+	bpe := BlockPaletteEncoding{Blocks: newTestRegistry()}
+	packed, err := AppendStoredTicks(nil, bpe, 5, backlogTicks(packFrom))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string][]byte{
+		"other first byte": append([]byte{packedTicks + 1}, packed[1:]...),
+		"more after it":    append(slices.Clone(packed), 0),
+	} {
+		log := slog.New(slog.NewTextHandler(io.Discard, nil))
+		if got, _, err := DecodeTicks(data, bpe, [2]int32{2, -3}, testRange, log); err == nil {
+			t.Errorf("%s: read %d ticks, want an error", name, len(got))
+		}
+		if _, err := UnpackTicks(data); err == nil {
+			t.Errorf("%s: unpacked, want an error", name)
+		}
+	}
+}
+
 // FuzzDecodePackedTicks checks that damaged packed queues are refused, not trusted.
 func FuzzDecodePackedTicks(f *testing.F) {
 	bpe := BlockPaletteEncoding{Blocks: newTestRegistry()}
