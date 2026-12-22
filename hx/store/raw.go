@@ -179,8 +179,7 @@ func (rs *rawStream) Close() error {
 // h.CRC.
 func (b *Batch) PutRaw(f FileID, key []byte, h RawHeader, body []byte) {
 	o := b.newOp(f, h.Kind, key)
-	o.valOff, o.valLen = len(b.arena), len(body)
-	b.arena = append(b.arena, body...)
+	o.value = b.keep(body)
 	o.raw, o.rawh = true, h
 	b.ops = append(b.ops, o)
 }

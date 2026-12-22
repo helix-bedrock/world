@@ -105,8 +105,8 @@ func (s *Store) validate(b *Batch) error {
 	for i := range b.ops {
 		o := &b.ops[i]
 		switch {
-		case o.keyLen > MaxKeyLen:
-			return fmt.Errorf("store: key of %d bytes is longer than %d", o.keyLen, MaxKeyLen)
+		case len(o.key) > MaxKeyLen:
+			return fmt.Errorf("store: key of %d bytes is longer than %d", len(o.key), MaxKeyLen)
 		case !o.del && o.kind == kindIndex:
 			return errors.New("store: record kind 0 is reserved")
 		case o.open != nil && o.size < 0:
@@ -174,8 +174,8 @@ func (s *Store) writeFile(hf *hxFile, b *Batch, ops []op, round uint64) error {
 	runFrom := len(w.recs)
 	for i := range ops {
 		o := &ops[i]
-		key := b.key(o)
-		if i+1 < len(ops) && bytes.Equal(key, b.key(&ops[i+1])) {
+		key := o.key
+		if i+1 < len(ops) && bytes.Equal(key, ops[i+1].key) {
 			continue // a later write to the same key wins
 		}
 		switch {
@@ -192,7 +192,7 @@ func (s *Store) writeFile(hf *hxFile, b *Batch, ops []op, round uint64) error {
 				e   entry
 				err error
 			)
-			w.run, e, err = appendRawRecord(w.run, key, o.rawh, b.value(o), round)
+			w.run, e, err = appendRawRecord(w.run, key, o.rawh, o.value, round)
 			if err != nil {
 				return err
 			}
@@ -210,7 +210,7 @@ func (s *Store) writeFile(hf *hxFile, b *Batch, ops []op, round uint64) error {
 			}
 			w.recs = append(w.recs, pendingRec{file: hf, key: key, e: e})
 		default:
-			body := b.value(o)
+			body := o.value
 			sum := crc32.Checksum(body, castagnoli())
 			if hf.unchanged(key, o.kind, body, sum) {
 				continue
