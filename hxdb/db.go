@@ -41,7 +41,8 @@ type Config struct {
 	// mcdb.DefaultFlushInterval; negative means only Flush and Close commit.
 	FlushInterval time.Duration
 	// RoundSize is how many bytes a round collects before it is committed
-	// early. Zero means 64 MB.
+	// early. Zero means 8 MB: a round and the spare one stay in memory, so this is
+	// what a busy world keeps for saving.
 	RoundSize int
 	// SkipBlockEntities makes LoadColumn leave block entities out, for the
 	// caller to read one at a time (EachBlockEntity, LoadBlockEntity).
@@ -133,7 +134,7 @@ func (conf Config) Open(dir string) (*DB, error) {
 		conf.FlushInterval = mcdb.DefaultFlushInterval()
 	}
 	if conf.RoundSize <= 0 {
-		conf.RoundSize = 64 << 20
+		conf.RoundSize = 8 << 20
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:gosec // world folders are meant to be readable
 		return nil, fmt.Errorf("hxdb: open: %w", err)
@@ -266,13 +267,18 @@ func (db *DB) grown() {
 // them tries it again.
 const stuckRetryEvery = time.Second
 
-// waitForRoom holds a store back while the shared round is over twice its size: the store
+// holdBackAt is the round size from which stores commit the round themselves, unless twice
+// RoundSize is more: far above RoundSize, so a disk that is slow for a while does not slow
+// down chunk loading.
+const holdBackAt = 128 << 20
+
+// waitForRoom holds a store back while the shared round is over holdBackAt: the store
 // commits it itself, so rounds stay bounded however fast columns come in. While a round waits
 // for a disk that takes it, stores fail instead of filling memory: the caller keeps the
 // column and stores it again later.
 func (db *DB) waitForRoom() error {
 	db.mu.Lock()
-	over, stuck := db.round.Size() >= 2*db.conf.RoundSize, db.stuck != nil
+	over, stuck := db.round.Size() >= max(2*db.conf.RoundSize, holdBackAt), db.stuck != nil
 	err, tried := db.stuckErr, time.Since(db.stuckAt) < stuckRetryEvery
 	db.mu.Unlock()
 	switch {

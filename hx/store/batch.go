@@ -72,7 +72,7 @@ func (b *Batch) Len() int { return len(b.ops) }
 
 // keepArena is the biggest buffer a batch keeps across Reset: a round that
 // held a huge value does not pin that much memory for the rest of the run.
-const keepArena = 32 << 20
+const keepArena = 16 << 20
 
 // Reset empties the batch, keeping its memory unless it grew past keepArena.
 func (b *Batch) Reset() {
