@@ -48,6 +48,10 @@ func EncodeTicks(bpe BlockPaletteEncoding, tick int32, updates []ScheduledBlockU
 // AppendTicks is EncodeTicks appending to dst, so a caller that copies the bytes
 // away can reuse one buffer.
 func AppendTicks(dst []byte, bpe BlockPaletteEncoding, tick int32, updates []ScheduledBlockUpdate) ([]byte, error) {
+	updates, err := PlainTicks(updates)
+	if err != nil {
+		return nil, err
+	}
 	states := map[uint32][]byte{}
 	size := tickQueueFixed
 	for _, u := range updates {

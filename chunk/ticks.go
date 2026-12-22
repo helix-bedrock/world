@@ -16,12 +16,17 @@ func tickInside(p cube.Pos, pos [2]int32, r cube.Range) bool {
 
 // DecodeTicks reads a tick queue as BDS stores it (currentTick and tickList), or packed by
 // AppendStoredTicks, for the chunk at pos in a dimension of range r. Entries outside the chunk
-// are left out. However many ticks a queue holds, all are kept: machines run on such backlogs.
+// are left out. A queue stored with a TickBacklog has it as its last entry. However many ticks a queue holds, all are kept: machines run on such backlogs.
 // Problems with single entries are logged on log, not returned.
 func DecodeTicks(data []byte, bpe BlockPaletteEncoding, pos [2]int32, r cube.Range, log *slog.Logger) ([]ScheduledBlockUpdate, int64, error) {
-	decode, packed := decodeTicksFast, len(data) > 0 && data[0] == packedTicks
-	if packed {
+	decode, packed := decodeTicksFast, true
+	switch {
+	case len(data) > 0 && data[0] == packedTicks:
 		decode = decodePacked
+	case len(data) > 0 && data[0] == backlogTicks:
+		decode = decodeBacklog
+	default:
+		packed = false
 	}
 	updates, current, outside, err := decode(data, bpe, pos, r, func(err error) {
 		log.Error("tick queue: decode block state: " + err.Error())

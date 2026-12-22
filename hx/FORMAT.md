@@ -98,6 +98,11 @@ byte 1, not a compound tag (`chunk/tickpack.go`). A Helix from before 2026-12-22
 it logs "load chunk", shows newly generated terrain there and never saves over the chunk, so nothing
 is lost and a newer Helix reads it again. A form this version does not know is refused the same way.
 
+The far end of a queue too long to keep tick by tick is a backlog: its ticks sorted by time and
+compressed in pages of up to 65,536. Such a value starts with byte 2 (`chunk/tickbacklog.go`), and a
+Helix that does not know it refuses the chunk as above. It is one value of the chunk's record, so a
+copied, deleted or regenerated chunk always takes its backlog along.
+
 Every other BDS chunk key goes in the terrain record.
 
 **Shell**: cut count (varint); per cut, in order: where the field starts in

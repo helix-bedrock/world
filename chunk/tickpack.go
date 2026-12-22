@@ -37,15 +37,64 @@ var errTickForm = errors.New("tick queue: unknown form")
 // AppendStoredTicks appends a tick queue to dst for a store of our own: as AppendTicks writes
 // it, or packed when it is long. DecodeTicks reads both and UnpackTicks gives BDS's form back.
 func AppendStoredTicks(dst []byte, bpe BlockPaletteEncoding, tick int32, updates []ScheduledBlockUpdate) ([]byte, error) {
+	if at := slices.IndexFunc(updates, func(u ScheduledBlockUpdate) bool { return u.Backlog != nil }); at >= 0 {
+		return appendBacklog(dst, bpe, tick, updates, at)
+	}
 	if len(updates) < packFrom {
 		return AppendTicks(dst, bpe, tick, updates)
 	}
+	return appendPacked(dst, bpe, tick, updates)
+}
+
+// blockTable lists blocks and their states for a packed queue.
+type blockTable struct {
+	bpe BlockPaletteEncoding
+	// states is the number of each state listed, and stateBytes their payloads.
+	states     map[uint32]int
+	stateBytes []byte
+	// blocks is how many blocks are listed in blockBytes.
+	blocks     int
+	blockBytes []byte
+}
+
+// newBlockTable returns an empty table.
+func newBlockTable(bpe BlockPaletteEncoding) *blockTable {
+	return &blockTable{bpe: bpe, states: map[uint32]int{}}
+}
+
+// add lists a block, which gets the next number.
+func (t *blockTable) add(pos cube.Pos, block uint32) error {
+	s, ok := t.states[block]
+	if !ok {
+		b, err := tickStatePayload(t.bpe, block)
+		if err != nil {
+			return err
+		}
+		s = len(t.states)
+		t.states[block] = s
+		t.stateBytes = append(binary.AppendUvarint(t.stateBytes, uint64(len(b))), b...)
+	}
+	t.blocks++
+	for _, c := range pos {
+		t.blockBytes = binary.AppendVarint(t.blockBytes, int64(c))
+	}
+	t.blockBytes = binary.AppendUvarint(t.blockBytes, uint64(s)) //nolint:gosec // a count
+	return nil
+}
+
+// append appends the table to b.
+func (t *blockTable) append(b []byte) []byte {
+	b = append(binary.AppendUvarint(b, uint64(len(t.states))), t.stateBytes...)
+	return append(binary.AppendUvarint(b, uint64(t.blocks)), t.blockBytes...) //nolint:gosec // a count
+}
+
+// appendPacked appends a queue in the packed form.
+func appendPacked(dst []byte, bpe BlockPaletteEncoding, tick int32, updates []ScheduledBlockUpdate) ([]byte, error) {
 	type tickBlock struct {
 		pos   cube.Pos
 		block uint32
 	}
-	states, blocks := map[uint32]int{}, map[tickBlock]uint64{}
-	var stateBytes, blockBytes []byte
+	table, blocks := newBlockTable(bpe), map[tickBlock]uint64{}
 	ticks := make([]byte, 0, 4*len(updates))
 	var last int64
 	for i := range updates {
@@ -53,32 +102,20 @@ func AppendStoredTicks(dst []byte, bpe BlockPaletteEncoding, tick int32, updates
 		k := tickBlock{u.Pos, u.Block}
 		n, ok := blocks[k]
 		if !ok {
-			s, ok := states[u.Block]
-			if !ok {
-				b, err := tickStatePayload(bpe, u.Block)
-				if err != nil {
-					return nil, err
-				}
-				s = len(states)
-				states[u.Block] = s
-				stateBytes = append(binary.AppendUvarint(stateBytes, uint64(len(b))), b...)
-			}
 			n = uint64(len(blocks))
 			blocks[k] = n
-			for _, c := range u.Pos {
-				blockBytes = binary.AppendVarint(blockBytes, int64(c))
+			if err := table.add(u.Pos, u.Block); err != nil {
+				return nil, err
 			}
-			blockBytes = binary.AppendUvarint(blockBytes, uint64(s)) //nolint:gosec // a count
 		}
 		ticks = binary.AppendUvarint(ticks, n)
 		ticks = binary.AppendVarint(ticks, u.Tick-last)
 		last = u.Tick
 	}
-	b := slices.Grow(dst, 5+4*binary.MaxVarintLen64+len(stateBytes)+len(blockBytes)+len(ticks))
+	b := slices.Grow(dst, 5+4*binary.MaxVarintLen64+len(table.stateBytes)+len(table.blockBytes)+len(ticks))
 	b = append(b, packedTicks)
 	b = binary.LittleEndian.AppendUint32(b, uint32(tick)) //nolint:gosec // two's complement
-	b = append(binary.AppendUvarint(b, uint64(len(states))), stateBytes...)
-	b = append(binary.AppendUvarint(b, uint64(len(blocks))), blockBytes...)
+	b = table.append(b)
 	return append(binary.AppendUvarint(b, uint64(len(updates))), ticks...), nil
 }
 
@@ -117,20 +154,30 @@ func readPacked(data []byte) (*packedQueue, error) {
 		return nil, errPackedTicks
 	}
 	q := &packedQueue{current: int32(binary.LittleEndian.Uint32(data[1:])), rest: data[5:]} //nolint:gosec // two's complement
-	n, err := q.count(1)
+	err := q.readTable()
 	if err != nil {
 		return nil, err
+	}
+	q.n, err = q.count(2)
+	return q, err
+}
+
+// readTable reads the states and blocks a blockTable wrote.
+func (q *packedQueue) readTable() error {
+	n, err := q.count(1)
+	if err != nil {
+		return err
 	}
 	for range n {
 		size, err := q.count(1)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		q.states = append(q.states, q.rest[:size])
 		q.rest = q.rest[size:]
 	}
 	if n, err = q.count(4); err != nil {
-		return nil, err
+		return err
 	}
 	q.blocks = make([]packedBlock, n)
 	for i := range q.blocks {
@@ -138,18 +185,17 @@ func readPacked(data []byte) (*packedQueue, error) {
 		for a := range b.pos {
 			c, err := q.varint()
 			if err != nil || int64(int32(c)) != c { //nolint:gosec // that is the check
-				return nil, errPackedTicks
+				return errPackedTicks
 			}
 			b.pos[a] = int(c)
 		}
 		s, err := q.uvarint()
 		if err != nil || s >= uint64(len(q.states)) {
-			return nil, errPackedTicks
+			return errPackedTicks
 		}
 		b.state = int(s) //nolint:gosec // below a length
 	}
-	q.n, err = q.count(2)
-	return q, err
+	return nil
 }
 
 // uvarint reads a number.
@@ -234,6 +280,8 @@ func UnpackTicks(data []byte) ([]byte, error) {
 	switch {
 	case len(data) == 0 || data[0] == tagCompound:
 		return data, nil
+	case data[0] == backlogTicks:
+		return unpackBacklog(data)
 	case data[0] != packedTicks:
 		return nil, errTickForm
 	}

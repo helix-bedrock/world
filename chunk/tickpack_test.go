@@ -11,9 +11,9 @@ import (
 	"github.com/helix-bedrock/world/cube"
 )
 
-// backlogTicks returns n ticks of a machine's backlog in chunk (2, -3): few blocks, asked for
+// machineTicks returns n ticks of a machine's backlog in chunk (2, -3): few blocks, asked for
 // again and again.
-func backlogTicks(n int) []ScheduledBlockUpdate {
+func machineTicks(n int) []ScheduledBlockUpdate {
 	rnd := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // test data
 	out := make([]ScheduledBlockUpdate, n)
 	for i := range out {
@@ -30,7 +30,7 @@ func TestStoredTicks(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	pos := [2]int32{2, -3}
 	for _, n := range []int{0, 10, packFrom - 1, packFrom, 600_000} {
-		u := backlogTicks(n)
+		u := machineTicks(n)
 		plain, err := EncodeTicks(bpe, -77, u)
 		if err != nil {
 			t.Fatal(err)
@@ -63,7 +63,7 @@ func TestStoredTicks(t *testing.T) {
 // and by the export, so its ticks are never lost without a word.
 func TestUnknownTickForm(t *testing.T) {
 	bpe := BlockPaletteEncoding{Blocks: newTestRegistry()}
-	packed, err := AppendStoredTicks(nil, bpe, 5, backlogTicks(packFrom))
+	packed, err := AppendStoredTicks(nil, bpe, 5, machineTicks(packFrom))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,17 +85,24 @@ func TestUnknownTickForm(t *testing.T) {
 func FuzzDecodePackedTicks(f *testing.F) {
 	bpe := BlockPaletteEncoding{Blocks: newTestRegistry()}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	good, err := AppendStoredTicks(nil, bpe, 3, backlogTicks(packFrom))
+	good, err := AppendStoredTicks(nil, bpe, 3, machineTicks(packFrom))
 	if err != nil {
 		f.Fatal(err)
 	}
 	f.Add(good)
 	f.Add(good[:len(good)/2])
 	f.Add([]byte{packedTicks, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0x7f})
+	backlog, _ := testBacklog(50, 1)
+	if good, err = AppendStoredTicks(nil, bpe, 3, []ScheduledBlockUpdate{{Backlog: backlog}}); err != nil {
+		f.Fatal(err)
+	}
+	f.Add(good[1:])
 	f.Fuzz(func(_ *testing.T, data []byte) {
-		data = append([]byte{packedTicks}, data...)
-		_, _, _ = DecodeTicks(data, bpe, [2]int32{2, -3}, testRange, log)
-		_, _ = UnpackTicks(data)
+		for _, form := range []byte{packedTicks, backlogTicks} {
+			data := append([]byte{form}, data...)
+			_, _, _ = DecodeTicks(data, bpe, [2]int32{2, -3}, testRange, log)
+			_, _ = UnpackTicks(data)
+		}
 	})
 }
 
@@ -103,7 +110,7 @@ func FuzzDecodePackedTicks(f *testing.F) {
 func BenchmarkStoredTicks(b *testing.B) {
 	bpe := BlockPaletteEncoding{Blocks: newTestRegistry()}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	u := backlogTicks(1_000_000)
+	u := machineTicks(1_000_000)
 	packed, _ := AppendStoredTicks(nil, bpe, 1, u)
 	plain, _ := EncodeTicks(bpe, 1, u)
 	b.Run("pack", func(b *testing.B) {

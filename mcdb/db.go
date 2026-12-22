@@ -599,6 +599,11 @@ func (db *DB) storeScheduledUpdates(t *txn, k dbKey, tag byte, tick int64, updat
 		t.Delete(k.Sum(tag))
 		return
 	}
+	updates, err := chunk.PlainTicks(updates)
+	if err != nil {
+		db.conf.Log.Error("store scheduled updates: " + err.Error())
+		return
+	}
 	list := make([]map[string]any, len(updates))
 	bpe := chunk.BlockPaletteEncoding{Blocks: db.conf.Blocks, Upgrader: db.conf.Upgrader}
 	for i, update := range updates {

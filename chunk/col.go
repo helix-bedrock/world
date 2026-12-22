@@ -93,4 +93,8 @@ type ScheduledBlockUpdate struct {
 	Pos   cube.Pos
 	Block uint32
 	Tick  int64
+	// Backlog, if set, makes the entry stand for all of a backlog's ticks instead of one tick,
+	// and the other fields mean nothing. A queue has at most one such entry. PlainTicks lists
+	// the ticks one by one.
+	Backlog *TickBacklog
 }
