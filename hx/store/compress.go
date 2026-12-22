@@ -59,8 +59,11 @@ type codec struct {
 
 func newCodec(l Level) (*codec, error) {
 	// Commits run one at a time: one encoder is enough, and each one kept costs
-	// its history.
-	enc, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(l.zstd()), zstd.WithEncoderCRC(false), zstd.WithEncoderConcurrency(1))
+	// its history, twice its window for the default one of 8 MB. EncodeAll gets only
+	// bodies under streamCompressAt, so a window of that size reaches all of any body
+	// and gives the same bytes.
+	enc, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(l.zstd()), zstd.WithEncoderCRC(false), zstd.WithEncoderConcurrency(1),
+		zstd.WithWindowSize(streamCompressAt))
 	if err != nil {
 		return nil, fmt.Errorf("store: zstd encoder: %w", err)
 	}
