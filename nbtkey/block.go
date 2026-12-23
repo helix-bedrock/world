@@ -65,3 +65,11 @@ const (
 	// (TAG_Compound).
 	BlockEntityData = "block_entity_data"
 )
+
+// What a structure keeps beside the data of a block that waits for a tick.
+const (
+	// TickQueueData is the list of the ticks the block waits for.
+	TickQueueData = "tick_queue_data"
+	// TickDelay is how many ticks one is away (TAG_Int).
+	TickDelay = "tick_delay"
+)
