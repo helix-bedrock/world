@@ -19,7 +19,10 @@ func TestBatchMemory(t *testing.T) {
 			if i%50 == 0 {
 				n = blockLen/4*(i/50) + i%3
 			}
-			k, v := []byte(fmt.Sprint("key", round, i)), bytes.Repeat([]byte{byte(i), byte(round)}, n/2)
+			if i == 399 {
+				n = maxBig + round // around the longest value whose memory is used again
+			}
+			k, v := []byte(fmt.Sprint("key", round, i)), bytes.Repeat([]byte{byte(i), byte(round)}, (n+1)/2)
 			b.Put(0, 1, k, v)
 			want = append(want, kv{bytes.Clone(k), bytes.Clone(v)})
 			clear(k)
@@ -38,7 +41,7 @@ func TestBatchMemory(t *testing.T) {
 			t.Errorf("%d bytes of blocks for %d of writes", held, size)
 		}
 		b.Reset()
-		if b.Size() != 0 || b.Len() != 0 || len(b.blocks) != 0 {
+		if b.Size() != 0 || b.Len() != 0 || len(b.blocks) != 0 || len(b.big) != 0 {
 			t.Fatalf("after Reset: %d bytes, %d writes, %d blocks", b.Size(), b.Len(), len(b.blocks))
 		}
 	}

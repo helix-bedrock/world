@@ -83,3 +83,18 @@ func BenchmarkCommit(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkBatchBig fills a round with the long records of 32 chunks of sea, whose thousands of
+// waiting ticks take some 290 KB each.
+func BenchmarkBatchBig(b *testing.B) {
+	v := make([]byte, 290<<10)
+	key := []byte("key")
+	var batch Batch
+	b.ReportAllocs()
+	for b.Loop() {
+		for range 32 {
+			batch.Put(0, 1, key, v)
+		}
+		batch.Reset()
+	}
+}

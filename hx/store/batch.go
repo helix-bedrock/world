@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"io"
+	"math/bits"
 	"slices"
 	"sync"
 )
@@ -16,6 +17,8 @@ type Batch struct {
 	// never move, so a round that grows copies nothing and leaves nothing behind.
 	blocks []*block
 	used   int
+	// big holds the memory of the values too long for a block's rest, from bigPools.
+	big []*[]byte
 	// size is how many bytes the keys and values are, big values included.
 	size int
 }
@@ -26,6 +29,8 @@ const (
 	// ownLen is the length from which a value gets memory of its own instead of a place in a
 	// block, which it would leave part of the last one unused for.
 	ownLen = blockLen / 4
+	// maxBig is the longest value whose memory is used again after the round.
+	maxBig = ownLen << (len(bigPools{}) - 1)
 	// keepOps is the longest list of writes a batch keeps across Reset.
 	keepOps = 1 << 14
 )
@@ -36,11 +41,33 @@ type block [blockLen]byte
 
 var blockPool = sync.Pool{New: func() any { return new(block) }}
 
+// bigPools hold memory for values of ownLen bytes and more, each pool's twice as long as those
+// of the one before: a chunk of sea with thousands of ticks waiting has a record of 300 KB, and a
+// save round has dozens of them.
+type bigPools [7]sync.Pool
+
+var bigPool bigPools
+
+// placeBig returns n bytes, from ownLen to maxBig, that Reset gives back to bigPool.
+func (b *Batch) placeBig(n int) []byte {
+	class := bits.Len(uint(n-1) / ownLen) //nolint:gosec // n is positive
+	p, ok := bigPool[class].Get().(*[]byte)
+	if !ok {
+		v := make([]byte, ownLen<<class)
+		p = &v
+	}
+	b.big = append(b.big, p)
+	return (*p)[:n:n]
+}
+
 // place returns n bytes of the batch's memory to write to.
 func (b *Batch) place(n int) []byte {
 	b.size += n
-	if n >= ownLen {
+	if n > maxBig {
 		return make([]byte, n)
+	}
+	if n >= ownLen {
+		return b.placeBig(n)
 	}
 	if len(b.blocks) == 0 || b.used+n > blockLen {
 		bl, _ := blockPool.Get().(*block)
@@ -132,6 +159,11 @@ func (b *Batch) Reset() {
 		blockPool.Put(bl)
 		b.blocks[i] = nil
 	}
+	for i, p := range b.big {
+		bigPool[bits.Len(uint(len(*p)-1)/ownLen)].Put(p) //nolint:gosec // never empty
+		b.big[i] = nil
+	}
+	b.big = b.big[:0]
 	b.blocks, b.used, b.size = b.blocks[:0], 0, 0
 }
 
