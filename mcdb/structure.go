@@ -274,7 +274,7 @@ func StructureFromCompound(root map[string]any) (*StructureTemplate, error) {
 // structureBodyOf returns the structure compound: plain, or zlib-compressed little-endian
 // NBT in a byte array with compression 1 (BDS since 1.26.60).
 func structureBodyOf(root map[string]any) (map[string]any, error) {
-	comp, _ := root["compression"].(int32)
+	comp, _ := root[nbtkey.Compression].(int32)
 	if comp == 0 {
 		st, ok := root[nbtkey.Structure].(map[string]any)
 		if !ok {

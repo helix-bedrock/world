@@ -45,7 +45,7 @@ func ExportWorld(w *hx.World, bdsDir string, opts Options) error {
 		return fmt.Errorf("convert: %w", err)
 	}
 	defer snap.Release()
-	db, err := lsm.Open(filepath.Join(bdsDir, "db"), lsm.Options{})
+	db, err := lsm.Open(filepath.Join(bdsDir, dbkey.DBFolder), lsm.Options{})
 	if err != nil {
 		return fmt.Errorf("convert: create BDS world: %w", err)
 	}
@@ -388,7 +388,7 @@ func expandInlined(snap *hx.Snapshot, id chunkID, s hx.Shell, items *hx.ItemScra
 
 // bdsSkip leaves out what Import stores itself: the database and level.dat.
 func bdsSkip(rel string) bool {
-	return rel == "db" || rel == hx.LevelDat
+	return rel == dbkey.DBFolder || rel == hx.LevelDat
 }
 
 // copyFiles copies the files under src to dst, leaving out paths (relative,

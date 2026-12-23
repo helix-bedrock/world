@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/helix-bedrock/world/dbkey"
+
 	"github.com/helix-bedrock/world/chunk"
 	"github.com/helix-bedrock/world/cube"
 	"github.com/helix-bedrock/world/hx/store"
@@ -25,7 +27,7 @@ const (
 	// PlayersFile holds players under BDS's keys (players.go).
 	PlayersFile = "players.hx"
 	// LevelDat is BDS's level.dat.
-	LevelDat = "level.dat"
+	LevelDat = dbkey.LevelDatFile
 )
 
 // Record kinds besides KindBlock and KindTerrain.
@@ -40,9 +42,18 @@ const (
 // formatVersion is the world format version in world.hx.
 const formatVersion = 1
 
+// Names of the records of MetaFile.
+const (
+	// metaFormat is the record with the world format version.
+	metaFormat = "format"
+	// metaLevelDat is the record with BDS's level.dat as it is.
+	metaLevelDat = LevelDat
+)
+
+// The names of the records of MetaFile as record keys.
 var (
-	metaFormatKey   = []byte("format")
-	metaLevelDatKey = []byte("level.dat")
+	metaFormatKey   = []byte(metaFormat)
+	metaLevelDatKey = []byte(metaLevelDat)
 )
 
 // ErrNotFound is returned for a record that does not exist.
@@ -72,30 +83,43 @@ func (d Dimension) Range() (cube.Range, bool) {
 	return cube.Range{}, false
 }
 
+// Folders of the dimensions' region files, and the parts of a region file's name.
+const (
+	overworldDir = "overworld"
+	netherDir    = "nether"
+	endDir       = "end"
+	// customDirPrefix + dimension ID is the folder of any other dimension.
+	customDirPrefix = "dim"
+	// regionPrefix starts a region file's name, before its X and Z.
+	regionPrefix = "r."
+	// fileExt ends the name of every file in Helix's own format.
+	fileExt = ".hx"
+)
+
 // Dir returns the folder of the dimension's region files.
 func (d Dimension) Dir() string {
 	switch d {
 	case Overworld:
-		return "overworld"
+		return overworldDir
 	case Nether:
-		return "nether"
+		return netherDir
 	case End:
-		return "end"
+		return endDir
 	}
-	return "dim" + strconv.Itoa(int(d))
+	return customDirPrefix + strconv.Itoa(int(d))
 }
 
 // ParseDimensionDir returns the dimension whose region folder is name.
 func ParseDimensionDir(name string) (Dimension, bool) {
 	switch name {
-	case "overworld":
+	case overworldDir:
 		return Overworld, true
-	case "nether":
+	case netherDir:
 		return Nether, true
-	case "end":
+	case endDir:
 		return End, true
 	}
-	rest, ok := strings.CutPrefix(name, "dim")
+	rest, ok := strings.CutPrefix(name, customDirPrefix)
 	if !ok {
 		return 0, false
 	}
@@ -311,7 +335,7 @@ func (w *World) region(dim Dimension, pos ChunkPos) (store.FileID, error) {
 }
 
 func regionPath(k regionKey) string {
-	return k.dim.Dir() + "/r." + strconv.Itoa(int(k.x)) + "." + strconv.Itoa(int(k.z)) + ".hx"
+	return k.dim.Dir() + "/" + regionPrefix + strconv.Itoa(int(k.x)) + "." + strconv.Itoa(int(k.z)) + fileExt
 }
 
 // TerrainRecord reads the terrain record of a chunk into dst[:0], growing it
@@ -415,11 +439,11 @@ func (v view) eachRegionChunk(dim Dimension, rx, rz int32, fn func(ChunkPos) boo
 
 // parseRegion reads "r.<x>.<z>.hx".
 func parseRegion(name string) (x, z int32, ok bool) {
-	rest, ok := strings.CutPrefix(name, "r.")
+	rest, ok := strings.CutPrefix(name, regionPrefix)
 	if !ok {
 		return 0, 0, false
 	}
-	if rest, ok = strings.CutSuffix(rest, ".hx"); !ok {
+	if rest, ok = strings.CutSuffix(rest, fileExt); !ok {
 		return 0, 0, false
 	}
 	xs, zs, ok := strings.Cut(rest, ".")

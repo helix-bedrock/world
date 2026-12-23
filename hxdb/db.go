@@ -389,7 +389,7 @@ func (db *DB) Close() error {
 	if err := db.Flush(); err != nil {
 		errs = append(errs, err)
 	}
-	if err := os.WriteFile(filepath.Join(db.dir, "levelname.txt"), []byte(db.ldat.LevelName), 0o644); err != nil { //nolint:gosec // world files are meant to be readable
+	if err := os.WriteFile(filepath.Join(db.dir, dbkey.LevelNameFile), []byte(db.ldat.LevelName), 0o644); err != nil { //nolint:gosec // world files are meant to be readable
 		errs = append(errs, fmt.Errorf("hxdb: close: write levelname.txt: %w", err))
 	}
 	if err := db.w.Close(); err != nil {

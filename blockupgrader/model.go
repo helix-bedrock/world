@@ -168,9 +168,18 @@ func parseSchemaModel(m schemaModel) (schema, error) {
 	return s, nil
 }
 
+// Types a flattened property may have (flattenedPropertyType in a schema). A schema that gives
+// none means flattenString.
+const (
+	flattenString = "string"
+	flattenInt    = "int"
+	flattenByte   = "byte"
+)
+
+// checkFlattenType returns an error if t is not a type a flattened property may have.
 func checkFlattenType(t string) error {
 	switch t {
-	case "", "string", "int", "byte":
+	case "", flattenString, flattenInt, flattenByte:
 		return nil
 	}
 	return fmt.Errorf("unsupported flattened property type %q", t)

@@ -649,11 +649,12 @@ func (db *DB) SaveLevelDat() error {
 	if err := db.ldatFile.Marshal(*db.ldat); err != nil {
 		return fmt.Errorf("save level.dat: %w", err)
 	}
-	path := filepath.Join(db.dir, "level.dat")
-	if err := db.ldatFile.WriteFile(path + ".new"); err != nil {
+	path := filepath.Join(db.dir, dbkey.LevelDatFile)
+	unfinished := path + ".new"
+	if err := db.ldatFile.WriteFile(unfinished); err != nil {
 		return fmt.Errorf("save level.dat: %w", err)
 	}
-	if err := os.Rename(path+".new", path); err != nil {
+	if err := os.Rename(unfinished, path); err != nil {
 		return fmt.Errorf("save level.dat: %w", err)
 	}
 	return nil
@@ -673,7 +674,7 @@ func (db *DB) Close() error {
 	if err := db.SaveLevelDat(); err != nil {
 		errs = append(errs, fmt.Errorf("close: %w", err))
 	}
-	if err := os.WriteFile(filepath.Join(db.dir, "levelname.txt"), []byte(db.ldat.LevelName), 0o644); err != nil { //nolint:gosec // world files are meant to be readable
+	if err := os.WriteFile(filepath.Join(db.dir, dbkey.LevelNameFile), []byte(db.ldat.LevelName), 0o644); err != nil { //nolint:gosec // world files are meant to be readable
 		errs = append(errs, fmt.Errorf("close: write levelname.txt: %w", err))
 	}
 	// Always close the database, even if level.dat could not be saved.

@@ -58,7 +58,7 @@ func Import(bdsDir, hxDir string, opts Options) error {
 	if _, err := os.Stat(filepath.Join(hxDir, hx.MetaFile)); err == nil {
 		return fmt.Errorf("convert: %s already holds a Helix world", hxDir)
 	}
-	db, err := lsm.Open(filepath.Join(bdsDir, "db"), lsm.Options{ReadOnly: true})
+	db, err := lsm.Open(filepath.Join(bdsDir, dbkey.DBFolder), lsm.Options{ReadOnly: true})
 	if err != nil {
 		return fmt.Errorf("convert: open BDS world: %w", err)
 	}

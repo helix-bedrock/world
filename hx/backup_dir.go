@@ -160,7 +160,7 @@ func (d *DirTarget) commit() error {
 // validPlainName reports whether a plain file's name, which may come from an
 // archive, stays inside the folder and is not one of the store's own files.
 func validPlainName(name string) bool {
-	return filepath.IsLocal(name) && !strings.Contains(name, "\\") && !strings.HasSuffix(name, ".hx") &&
+	return filepath.IsLocal(name) && !strings.Contains(name, "\\") && !strings.HasSuffix(name, fileExt) &&
 		name != BackupInfoFile && !strings.HasPrefix(name, store.JournalDir+"/")
 }
 

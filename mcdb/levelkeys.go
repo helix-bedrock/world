@@ -10,19 +10,19 @@ import (
 // LevelPrefixChunkLoadedRequest returns the prefix of a dimension's chunk
 // load requests (from /tickingarea preload and scripts).
 func LevelPrefixChunkLoadedRequest(dim Dimension) string {
-	return "chunk_loaded_request_" + dimensionName(dim) + "_"
+	return dbkey.ChunkLoadedRequestPrefix + dimensionName(dim) + "_"
 }
 
 // LevelPrefixDelayedAction returns the prefix of a dimension's delayed
 // action requests.
 func LevelPrefixDelayedAction(dim Dimension) string {
-	return "delay_action_request_" + dimensionName(dim) + "_"
+	return dbkey.DelayedActionPrefix + dimensionName(dim) + "_"
 }
 
 // LevelPrefixStructurePlacement returns the prefix of a dimension's
 // structure placement records.
 func LevelPrefixStructurePlacement(dim Dimension) string {
-	return "structureplacement_" + dimensionName(dim) + "_"
+	return dbkey.StructurePlacementPrefix + dimensionName(dim) + "_"
 }
 
 // LevelPrefixVillageIn returns the prefix of a dimension's village keys.

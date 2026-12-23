@@ -71,7 +71,7 @@ func (t *table) readFilter(metaHandle blockHandle) {
 	it := newBlockIter(meta, bytes.Compare)
 	for ok := it.first(); ok; ok = it.next() {
 		name := string(it.key)
-		if name != "filter."+filterName && name != "filter.leveldb.BuiltinBloomFilter" {
+		if name != filterPrefix+filterName && name != filterPrefix+oldFilterName {
 			continue
 		}
 		h, _, err := decodeHandle(it.value)

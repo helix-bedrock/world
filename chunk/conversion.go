@@ -91,7 +91,7 @@ func (u *Upgrader) UpgradeState(m map[string]any) (map[string]any, error) {
 		states, _ := m[nbtkey.States].(map[string]any)
 		return stateNBT(u.blocks.Upgrade(blockupgrader.BlockState{Name: name, Properties: states, Version: version})), nil
 	}
-	meta, _ := m["val"].(int16)
+	meta, _ := m[nbtkey.LegacyMeta].(int16)
 	return u.LegacyState(name, meta)
 }
 

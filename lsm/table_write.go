@@ -265,7 +265,7 @@ func (t *tableWriter) finish() (uint64, error) {
 	}
 	var meta blockBuilder
 	meta.interval = indexRestartInterval
-	meta.add([]byte("filter."+filterName), filterHandle.append(nil))
+	meta.add([]byte(filterPrefix+filterName), filterHandle.append(nil))
 	metaHandle, err := t.writeBlock(meta.finish(), false)
 	if err != nil {
 		return 0, err

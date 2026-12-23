@@ -9,6 +9,8 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/helix-bedrock/world/nbtkey"
+
 	"github.com/helix-bedrock/protocol/nbt"
 )
 
@@ -162,25 +164,25 @@ func dimensionName(dim Dimension) string {
 // exclusive.
 func heightRange(dim Dimension) map[string]any {
 	r, _ := dim.Range()
-	return map[string]any{"max": int16(r.Max() + 1), "min": int16(r.Min())} //nolint:gosec // dimension heights fit in int16
+	return map[string]any{nbtkey.HeightMax: int16(r.Max() + 1), nbtkey.HeightMin: int16(r.Min())} //nolint:gosec // dimension heights fit in int16
 }
 
 // freshMeta is the metadata BDS 1.26.60 gives a chunk it generates.
 func freshMeta(dim Dimension, seed int64, generator int32) map[string]any {
 	m := map[string]any{
-		"BiomeBaseGameVersion":             "1.18.0",
-		"DimensionName":                    dimensionName(dim),
-		"GenerationSeed":                   seed,
-		"GeneratorType":                    generator,
-		"NeighborAwareBlockUpgradeVersion": int32(6),
-		"OriginalBaseGameVersion":          metaGameVersion,
-		"OriginalDimensionHeightRange":     heightRange(dim),
-		"SkullFlatteningPerformed":         int16(1),
+		nbtkey.BiomeBaseGameVersion:             "1.18.0",
+		nbtkey.DimensionName:                    dimensionName(dim),
+		nbtkey.GenerationSeed:                   seed,
+		nbtkey.GeneratorType:                    generator,
+		nbtkey.NeighborAwareBlockUpgradeVersion: int32(6),
+		nbtkey.OriginalBaseGameVersion:          metaGameVersion,
+		nbtkey.OriginalDimensionHeightRange:     heightRange(dim),
+		nbtkey.SkullFlatteningPerformed:         int16(1),
 	}
 	if dim == Overworld {
-		m["Overworld1_18HeightExtended"] = int16(1)
-		m["UnderwaterLavaLakeFixed"] = int16(1)
-		m["WorldGenBelowZeroFixed"] = int16(1)
+		m[nbtkey.Overworld118HeightExtended] = int16(1)
+		m[nbtkey.UnderwaterLavaLakeFixed] = int16(1)
+		m[nbtkey.WorldGenBelowZeroFixed] = int16(1)
 	}
 	return m
 }
@@ -191,8 +193,8 @@ func withLastSaved(m map[string]any, dim Dimension) map[string]any {
 	for k, v := range m {
 		c[k] = v
 	}
-	c["LastSavedBaseGameVersion"] = metaGameVersion
-	c["LastSavedDimensionHeightRange"] = heightRange(dim)
+	c[nbtkey.LastSavedBaseGameVersion] = metaGameVersion
+	c[nbtkey.LastSavedDimensionHeightRange] = heightRange(dim)
 	return c
 }
 

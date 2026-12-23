@@ -160,6 +160,9 @@ type Data struct {
 	ServerEditorConnectionPolicy           int32          `nbt:"serverEditorConnectionPolicy"`
 }
 
+// DefaultLevelName is the name of a new world that was given none.
+const DefaultLevelName = "World"
+
 // FillDefault fills out d with all the default level.dat values.
 func (d *Data) FillDefault() {
 	// Game rules, storage version, spawn radius and tick range are what a fresh
@@ -199,7 +202,7 @@ func (d *Data) FillDefault() {
 	d.LANBroadcast = true
 	d.LANBroadcastIntent = true
 	d.LastOpenedWithVersion = versionArray(protocol.CurrentVersion)
-	d.LevelName = "World"
+	d.LevelName = DefaultLevelName
 	d.LightningLevel = 0
 	d.LimitedWorldDepth = 16
 	d.LimitedWorldOriginY = math.MaxInt16

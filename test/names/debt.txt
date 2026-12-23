@@ -1,13 +1,5 @@
 # String literals that have no name yet, by package: "folder count". Counts may only go down.
-blockupgrader 7
-chunk 2
-convert 3
-hx 11
-hxdb 1
 leveldb 43
 leveldb/storage 14
 leveldb/table 10
 leveldb/testutil 55
-lsm 4
-mcdb 21
-mcdb/leveldat 2

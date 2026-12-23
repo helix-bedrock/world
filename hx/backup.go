@@ -142,7 +142,7 @@ func worldFiles(dir string) (stores, plain []string, err error) {
 		}
 		switch {
 		case !d.Type().IsRegular(), strings.HasPrefix(d.Name(), "."):
-		case strings.HasSuffix(rel, ".hx"):
+		case strings.HasSuffix(rel, fileExt):
 			stores = append(stores, rel)
 		default:
 			plain = append(plain, rel)

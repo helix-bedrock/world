@@ -93,7 +93,7 @@ func (bpe BlockPaletteEncoding) DecodeBlockState(m map[string]any) (uint32, erro
 	stateI, ok := m[nbtkey.States]
 	if version < firstStateVersion {
 		// This entry is a pre-1.13 block state, so decode the meta value instead.
-		meta, _ := m["val"].(int16)
+		meta, _ := m[nbtkey.LegacyMeta].(int16)
 
 		// Upgrade the pre-1.13 state into a post-1.13 state.
 		if bpe.Upgrader == nil {

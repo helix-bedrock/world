@@ -83,12 +83,12 @@ func (conf Config) Open(dir string) (*DB, error) {
 		ldbOpts.Compression = opt.FlateCompression
 	}
 
-	if err := os.MkdirAll(filepath.Join(dir, "db"), 0o755); err != nil { //nolint:gosec // world folders are meant to be readable by other tools
+	if err := os.MkdirAll(filepath.Join(dir, dbkey.DBFolder), 0o755); err != nil { //nolint:gosec // world folders are meant to be readable by other tools
 		return nil, fmt.Errorf("open db: create directory: %w", err)
 	}
 
 	db := &DB{conf: conf, dir: dir, ldat: &leveldat.Data{}, ldatFile: &leveldat.LevelDat{}}
-	ldatPath := filepath.Join(dir, "level.dat")
+	ldatPath := filepath.Join(dir, dbkey.LevelDatFile)
 	if _, err := os.Stat(ldatPath); errors.Is(err, os.ErrNotExist) {
 		db.ldat.FillDefault()
 	} else if err != nil {
@@ -109,7 +109,7 @@ func (conf Config) Open(dir string) (*DB, error) {
 		db.ldatFile = ldat
 	}
 	if conf.KV == nil {
-		ldb, err := leveldb.OpenFile(filepath.Join(dir, "db"), &ldbOpts)
+		ldb, err := leveldb.OpenFile(filepath.Join(dir, dbkey.DBFolder), &ldbOpts)
 		if err != nil {
 			return nil, fmt.Errorf("open db: leveldb: %w", err)
 		}

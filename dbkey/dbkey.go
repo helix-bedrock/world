@@ -15,6 +15,12 @@ const (
 	// CurrentFile is the LevelDB file, inside DBFolder, that names the
 	// current manifest. A folder whose DBFolder has it is a BDS world.
 	CurrentFile = "CURRENT"
+	// LevelDatFile holds the world's settings: its name, seed, spawn, time,
+	// game rules and so on (little-endian NBT after an 8-byte header).
+	LevelDatFile = "level.dat"
+	// LevelNameFile holds the world's name as plain text, for tools that list
+	// worlds without reading LevelDatFile.
+	LevelNameFile = "levelname.txt"
 )
 
 // Chunk key tags. A chunk key is the chunk's X and Z (LE int32), its

@@ -11,6 +11,9 @@ const (
 	// Version is the block version the state was saved with (TAG_Int), which
 	// tells the upgrader which changes to apply.
 	Version = "version"
+	// LegacyMeta is the block's metadata value (TAG_Short), which a block saved
+	// before 1.13 has instead of States.
+	LegacyMeta = "val"
 )
 
 // Keys of a chunk's pending block ticks record.
@@ -36,6 +39,9 @@ const (
 	Size = "size"
 	// Structure holds the structure's blocks and entities (TAG_Compound).
 	Structure = "structure"
+	// Compression says how Structure is stored (TAG_Int): 0 or missing for a
+	// plain compound, 1 for a zlib-compressed one in a byte array.
+	Compression = "compression"
 	// StructureWorldOrigin is where in the world the structure was saved
 	// from, X, Y and Z (TAG_List of TAG_Int).
 	StructureWorldOrigin = "structure_world_origin"

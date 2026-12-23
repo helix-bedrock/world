@@ -167,6 +167,9 @@ func (ld *LevelDat) WriteFile(name string) error {
 	return nil
 }
 
+// nbtTag is the struct tag that gives a field's NBT name, as protocol's NBT decoder reads it.
+const nbtTag = "nbt"
+
 // filterKnown returns the entries of m that struct type t has a field for,
 // recursing into nested structs, so a strict NBT decode into t succeeds.
 func filterKnown(m map[string]any, t reflect.Type) map[string]any {
@@ -177,7 +180,7 @@ func filterKnown(m map[string]any, t reflect.Type) map[string]any {
 			continue
 		}
 		name := f.Name
-		if tag, ok := f.Tag.Lookup("nbt"); ok {
+		if tag, ok := f.Tag.Lookup(nbtTag); ok {
 			tagName, _, _ := strings.Cut(tag, ",")
 			if tagName == "-" {
 				continue

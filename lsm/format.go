@@ -119,7 +119,7 @@ func readUvarintBytes(b []byte) (v, rest []byte, err error) {
 func readUvarint(b []byte) (uint64, []byte, error) {
 	n, m := binary.Uvarint(b)
 	if m <= 0 {
-		return 0, nil, errCorrupt("varint")
+		return 0, nil, errCorrupt("malformed varint")
 	}
 	return n, b[m:], nil
 }

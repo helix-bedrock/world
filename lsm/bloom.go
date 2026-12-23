@@ -7,8 +7,14 @@ import "encoding/binary"
 // data block offsets (filter_block.cc), so a lookup checks the filter of the one block the
 // index points at.
 
-// filterName is the filter's name; the metaindex block stores it as "filter." + name.
+// filterName is the filter's name; the metaindex block stores it after filterPrefix.
 const filterName = "leveldb.BuiltinBloomFilter2"
+
+// oldFilterName is the name older tables give a filter that is read the same way.
+const oldFilterName = "leveldb.BuiltinBloomFilter"
+
+// filterPrefix comes before a filter's name in the metaindex block.
+const filterPrefix = "filter."
 
 // bitsPerKey is what Mojang's LevelDB example configures (NewBloomFilterPolicy(10)): about
 // a 1% false positive rate.
