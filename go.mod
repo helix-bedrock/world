@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/golang/snappy v1.0.0
+	github.com/helix-bedrock/helix-data/namecheck v0.0.0-20261223062906-0de3543666a7
 	github.com/helix-bedrock/protocol v0.0.0-20261209024142-643f1cc6d024
 	github.com/klauspost/compress v1.20.3
 	github.com/onsi/ginkgo v1.16.5
