@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -111,6 +112,17 @@ func (w *linkedWorld) player() int32 {
 	return n
 }
 
+// blockFolder puts something at path that keeps a folder from being made there, while a file
+// asked for under it is only missing: a world like that fails when it writes, not when it looks
+// for what is stored. On Windows a file does; elsewhere looking under a file is an error of its
+// own, and a link to nowhere does.
+func blockFolder(path string) error {
+	if runtime.GOOS == "windows" {
+		return os.WriteFile(path, nil, 0o600)
+	}
+	return os.Symlink("nowhere", path)
+}
+
 // TestStoreLinkedAllOrNothing moves diamonds between two chests in different chunks and
 // dimensions and a player, with the disk refusing before, in and after the commit: the files
 // hold all of a move or none of it.
@@ -127,18 +139,18 @@ func TestStoreLinkedAllOrNothing(t *testing.T) {
 	check(w.db.StoreLinked([]mcdb.LinkedColumn{w.column(chestA, 64)}, []mcdb.LinkedPlayer{{IDs: linkedPlayer, Data: map[string]any{"diamonds": int32(0)}}}))
 	w.want("the first save", [3]int{64, 0, 0})
 
-	// A file where the End's folder belongs: nothing can be written under it.
+	// Nothing can be written where the End's folder belongs.
 	block := filepath.Join(w.dir, "end")
 	if _, err := os.Stat(block); err == nil {
 		t.Fatal("the End's folder exists; the test cannot block it")
 	}
-	check(os.WriteFile(block, nil, 0o600))
+	check(blockFolder(block))
 	if err := w.store(30, 14, 20); err == nil {
 		t.Fatal("the store worked; the test does not block the disk")
 	}
 	check(os.Remove(block))
 	w.want("refused in the commit", [3]int{64, 0, 0})
-	check(os.WriteFile(block, nil, 0o600))
+	check(blockFolder(block))
 	if n := w.player(); n != 20 {
 		t.Errorf("the waiting player has %d diamonds, want 20", n)
 	}
@@ -173,7 +185,7 @@ func TestWaitingPlayerOtherDevice(t *testing.T) {
 	w := &linkedWorld{t: t, reg: newTestRegistry(), dir: t.TempDir()}
 	w.db = openTest(t, w.dir, w.reg)
 	block := filepath.Join(w.dir, "end")
-	if err := os.WriteFile(block, nil, 0o600); err != nil {
+	if err := blockFolder(block); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.store(1, 2, 3); err == nil {
