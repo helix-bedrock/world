@@ -39,6 +39,8 @@ type WorldStore interface {
 	LoadColumn(pos ChunkPos, dim Dimension) (*chunk.Column, error)
 	// StoreColumn saves a column. It may buffer; a column and its entities
 	// and block entities are always saved together.
+	// It must not keep the column's tick lists (ScheduledBlocks, RandomTicks)
+	// once it returns: the caller uses their memory for the next chunk.
 	StoreColumn(pos ChunkPos, dim Dimension, col *chunk.Column) error
 	// LoadLevel returns a level key's value, or ErrNotFound.
 	LoadLevel(key string) ([]byte, error)
