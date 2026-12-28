@@ -49,6 +49,9 @@ const (
 	VillageActorSeen = "TS"
 	// VillageActorPos is the block it was last at (TAG_List of three TAG_Int).
 	VillageActorPos = "last_saved_pos"
+	// VillageActorWorked is the VillageTick a villager last worked at (TAG_Long), left out for one that
+	// never did.
+	VillageActorWorked = "last_worked"
 	// VillagePlayers are the players the village knows (TAG_List of TAG_Compound).
 	VillagePlayers = "Players"
 )

@@ -11,6 +11,9 @@ const (
 	// Pos is the actor's position, X, Y and Z in blocks (TAG_List of
 	// TAG_Float).
 	Pos = "Pos"
+	// HomePos is the block a mob keeps as its home, such as a piglin
+	// brute's post (TAG_List of three TAG_Float).
+	HomePos = "HomePos"
 	// Rotation is the actor's yaw and pitch in degrees (TAG_List of
 	// TAG_Float).
 	Rotation = "Rotation"
