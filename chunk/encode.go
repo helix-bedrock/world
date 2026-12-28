@@ -100,10 +100,17 @@ func EncodeBiomes(c *Chunk, e Encoding) []byte {
 	}()
 
 	if e.network() == 0 {
-		// On disk the game writes every biome storage in full, with the
-		// palette-type bit set (biome palettes hold plain IDs, not NBT),
-		// and never the "same as previous" marker. Match it exactly.
-		for _, b := range c.biomes {
+		// On disk BDS 1.26.60 writes biome storages in full, with the
+		// palette-type bit set (biome palettes hold plain IDs, not NBT), up
+		// to the highest non-empty sub chunk, and the "same as previous"
+		// marker for every section above it. A decoded chunk keeps the
+		// split it was stored with, raised if blocks were placed higher.
+		full := max(c.biomeSections, c.highestNonEmptySub()+1, 1)
+		for i, b := range c.biomes {
+			if i >= full {
+				_ = buf.WriteByte(0x7f<<1 | 1)
+				continue
+			}
 			encodeStorage(buf, b, 1)
 			DiskEncoding.encodePalette(buf, b.palette, BiomePaletteEncoding)
 		}
@@ -133,11 +140,12 @@ func encodePalettedStorage(buf *bytes.Buffer, storage, previous *PalettedStorage
 // encodeStorage writes a storage's header byte (bits per index and the
 // palette-type flag) and its packed indices.
 func encodeStorage(buf *bytes.Buffer, storage *PalettedStorage, flag byte) {
-	b := make([]byte, len(storage.indices)*4+1)
+	// Written straight into buf's free space: no scratch slice per storage.
+	n := len(storage.indices)*4 + 1
+	buf.Grow(n)
+	b := buf.AvailableBuffer()[:n]
 	b[0] = byte(storage.bitsPerIndex<<1) | flag
-
 	for i, v := range storage.indices {
-		// Explicitly don't use the binary package to greatly improve performance of writing the uint32s.
 		b[i*4+1], b[i*4+2], b[i*4+3], b[i*4+4] = byte(v), byte(v>>8), byte(v>>16), byte(v>>24)
 	}
 	_, _ = buf.Write(b)

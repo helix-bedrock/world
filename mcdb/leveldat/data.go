@@ -75,32 +75,35 @@ type Data struct {
 		WalkSpeed              float32 `nbt:"walkSpeed"`
 		VerticalFlySpeed       float32 `nbt:"verticalFlySpeed"`
 	} `nbt:"abilities"`
-	BonusChestEnabled                      bool           `nbt:"bonusChestEnabled"`
-	BonusChestSpawned                      bool           `nbt:"bonusChestSpawned"`
-	CommandBlockOutput                     bool           `nbt:"commandblockoutput"`
-	CommandBlocksEnabled                   bool           `nbt:"commandblocksenabled"`
-	CommandsEnabled                        bool           `nbt:"commandsEnabled"`
-	CurrentTick                            int64          `nbt:"currentTick"`
-	DoDayLightCycle                        bool           `nbt:"dodaylightcycle"`
-	DoEntityDrops                          bool           `nbt:"doentitydrops"`
-	DoFireTick                             bool           `nbt:"dofiretick"`
-	DoImmediateRespawn                     bool           `nbt:"doimmediaterespawn"`
-	DoInsomnia                             bool           `nbt:"doinsomnia"`
-	DoMobLoot                              bool           `nbt:"domobloot"`
-	DoMobSpawning                          bool           `nbt:"domobspawning"`
-	DoTileDrops                            bool           `nbt:"dotiledrops"`
-	DoWeatherCycle                         bool           `nbt:"doweathercycle"`
-	DrowningDamage                         bool           `nbt:"drowningdamage"`
-	EduLevel                               bool           `nbt:"eduLevel"`
-	EducationFeaturesEnabled               bool           `nbt:"educationFeaturesEnabled"`
-	ExperimentalGamePlay                   bool           `nbt:"experimentalgameplay"`
-	FallDamage                             bool           `nbt:"falldamage"`
-	FireDamage                             bool           `nbt:"firedamage"`
-	FunctionCommandLimit                   int32          `nbt:"functioncommandlimit"`
-	HasBeenLoadedInCreative                bool           `nbt:"hasBeenLoadedInCreative"`
-	HasLockedBehaviourPack                 bool           `nbt:"hasLockedBehaviorPack"`
-	HasLockedResourcePack                  bool           `nbt:"hasLockedResourcePack"`
-	ImmutableWorld                         bool           `nbt:"immutableWorld"`
+	BonusChestEnabled        bool  `nbt:"bonusChestEnabled"`
+	BonusChestSpawned        bool  `nbt:"bonusChestSpawned"`
+	CommandBlockOutput       bool  `nbt:"commandblockoutput"`
+	CommandBlocksEnabled     bool  `nbt:"commandblocksenabled"`
+	CommandsEnabled          bool  `nbt:"commandsEnabled"`
+	CurrentTick              int64 `nbt:"currentTick"`
+	DoDayLightCycle          bool  `nbt:"dodaylightcycle"`
+	DoEntityDrops            bool  `nbt:"doentitydrops"`
+	DoFireTick               bool  `nbt:"dofiretick"`
+	DoImmediateRespawn       bool  `nbt:"doimmediaterespawn"`
+	DoInsomnia               bool  `nbt:"doinsomnia"`
+	DoMobLoot                bool  `nbt:"domobloot"`
+	DoMobSpawning            bool  `nbt:"domobspawning"`
+	DoTileDrops              bool  `nbt:"dotiledrops"`
+	DoWeatherCycle           bool  `nbt:"doweathercycle"`
+	DrowningDamage           bool  `nbt:"drowningdamage"`
+	EduLevel                 bool  `nbt:"eduLevel"`
+	EducationFeaturesEnabled bool  `nbt:"educationFeaturesEnabled"`
+	ExperimentalGamePlay     bool  `nbt:"experimentalgameplay"`
+	FallDamage               bool  `nbt:"falldamage"`
+	FireDamage               bool  `nbt:"firedamage"`
+	FunctionCommandLimit     int32 `nbt:"functioncommandlimit"`
+	HasBeenLoadedInCreative  bool  `nbt:"hasBeenLoadedInCreative"`
+	HasLockedBehaviourPack   bool  `nbt:"hasLockedBehaviorPack"`
+	HasLockedResourcePack    bool  `nbt:"hasLockedResourcePack"`
+	ImmutableWorld           bool  `nbt:"immutableWorld"`
+	// InvisibleArmor is the invisiblearmor game rule, new in 1.26.70: armour is hidden
+	// except for a few seconds after its wearer is hurt.
+	InvisibleArmor                         bool           `nbt:"invisiblearmor"`
 	IsCreatedInEditor                      bool           `nbt:"isCreatedInEditor"`
 	IsExportedFromEditor                   bool           `nbt:"isExportedFromEditor"`
 	IsFromLockedTemplate                   bool           `nbt:"isFromLockedTemplate"`
@@ -157,8 +160,13 @@ type Data struct {
 	ServerEditorConnectionPolicy           int32          `nbt:"serverEditorConnectionPolicy"`
 }
 
+// DefaultLevelName is the name of a new world that was given none.
+const DefaultLevelName = "World"
+
 // FillDefault fills out d with all the default level.dat values.
 func (d *Data) FillDefault() {
+	// Game rules, storage version, spawn radius and tick range are what a fresh
+	// BDS 1.26.70.3 world has in its level.dat.
 	d.Abilities.AttackMobs = true
 	d.Abilities.AttackPlayers = true
 	d.Abilities.Build = true
@@ -194,8 +202,8 @@ func (d *Data) FillDefault() {
 	d.LANBroadcast = true
 	d.LANBroadcastIntent = true
 	d.LastOpenedWithVersion = versionArray(protocol.CurrentVersion)
-	d.LevelName = "World"
-	d.LightningLevel = 1.0
+	d.LevelName = DefaultLevelName
+	d.LightningLevel = 0
 	d.LimitedWorldDepth = 16
 	d.LimitedWorldOriginY = math.MaxInt16
 	d.LimitedWorldWidth = 16
@@ -210,20 +218,26 @@ func (d *Data) FillDefault() {
 	d.PVP = true
 	d.Platform = 2
 	d.PlatformBroadcastIntent = 3
-	d.RainLevel = 1.0
+	d.RainLevel = 0
 	d.RandomSeed = time.Now().Unix()
 	d.RandomTickSpeed = 1
 	d.RespawnBlocksExplode = true
 	d.SendCommandFeedback = true
-	d.ServerChunkTickRange = 6
+	d.ServerChunkTickRange = 4
 	d.ShowBorderEffect = true
 	d.ShowDeathMessages = true
 	d.ShowTags = true
 	d.SpawnMobs = true
-	d.SpawnRadius = 5
+	d.SpawnRadius = 10
 	d.SpawnY = math.MaxInt16
-	d.StorageVersion = 9
+	d.StorageVersion = 10
 	d.TNTExplodes = true
+	d.PlayersSleepingPercentage = 100
+	d.RecipesUnlock = true
+	d.ProjectilesCanBreakBlocks = true
+	d.ShowRecipeMessages = true
+	d.PlayerWaypoints = 1
+	d.UseMSAGamerTagsOnly = true
 	d.WorldVersion = 1
 	d.XBLBroadcastIntent = 3
 }
