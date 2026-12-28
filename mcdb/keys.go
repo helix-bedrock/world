@@ -1,64 +1,46 @@
 // Ported from Dragonfly (MIT):
 // https://github.com/df-mc/dragonfly/blob/1793369709ceed934675d69e86ff6c828e4216c8/server/world/mcdb/keys.go
+//
+// Changed for Helix: the full set of chunk tags BDS 1.26.60 reads or writes,
+// and actor keys in the byte order BDS uses.
 
 package mcdb
 
-//lint:file-ignore U1000 Unused unexported constants are present for future code using these.
+import (
+	"encoding/binary"
 
-// Keys on a per-sub chunk basis. These are prefixed by the chunk coordinates and subchunk ID.
-const (
-	keySubChunkData = '/' // 2f
+	"github.com/helix-bedrock/world/dbkey"
 )
 
-// Keys on a per-chunk basis. These are prefixed by only the chunk coordinates.
-const (
-	// keyVersion holds a single byte of data with the version of the chunk.
-	keyVersion = ',' // 2c
-	// keyVersionOld was replaced by keyVersion. It is still used by vanilla to check compatibility, but vanilla no
-	// longer writes this tag.
-	keyVersionOld = 'v' // 76
-	// keyBlockEntities holds n amount of NBT compound tags appended to each other (not a TAG_List, just appended). The
-	// compound tags contain the position of the block entities.
-	keyBlockEntities = '1' // 31
-	// keyEntitiesOld holds n amount of NBT compound tags appended to each other (not a TAG_List, just appended). The
-	// compound tags contain the position of the entities.
-	keyEntitiesOld = '2' // 32
-	// keyPendingScheduledTicks holds an NBT structure containing all scheduled
-	// ticks that were pending in the chunk.
-	keyPendingScheduledTicks = '3'
-	// keyFinalisation contains a single LE int32 that indicates the state of generation of the chunk. If 0, the chunk
-	// needs to be ticked. If 1, the chunk needs to be populated and if 2 (which is the state generally found in world
-	// saves from vanilla), the chunk is fully finalised.
-	keyFinalisation = '6' // 36
-	// key3DData holds 3-dimensional biomes for the entire chunk.
-	key3DData = '+' // 2b
-	// key2DData is no longer used in worlds with world height change. It was replaced by key3DData in newer worlds
-	// which has 3-dimensional biomes.
-	key2DData = '-' // 2d
-	// keyChecksum holds a list of checksums of some sort. It's not clear of what data this checksum is composed or what
-	// these checksums are used for.
-	keyChecksums = ';' // 3b
-	// keyLegacyStates marks a chunk saved while its block states derived from surrounding blocks were still
-	// the defaults of an upgrade, so that they are recalculated when it is next loaded. It lies outside the
-	// range of tags vanilla writes.
-	keyLegacyStates = '|' // 7c
+// extraChunkTags are read into chunk.Column.Extra.
+var extraChunkTags = [...]byte{dbkey.TagBiomeStates, dbkey.TagBorderBlocks, dbkey.TagHardcodedSpawners, dbkey.Tag3C, dbkey.Tag3D, dbkey.TagStructureStarts, dbkey.TagListeners, dbkey.TagNamedTicks}
 
-	keyEntityIdentifiers = "digp"
+// deletedWhenAbsent are the Extra tags BDS deletes on save when the chunk
+// has none; it never deletes the others.
+var deletedWhenAbsent = [...]byte{dbkey.TagBiomeStates, dbkey.TagBorderBlocks, dbkey.TagStructureStarts, dbkey.TagListeners, dbkey.TagNamedTicks}
 
-	keyEntity = "actorprefix"
-)
+// legacyChunkTags are deleted every time BDS saves a chunk.
+var legacyChunkTags = [...]byte{dbkey.TagData2D, dbkey.TagData2DLegacy, dbkey.TagLegacyTerrain, dbkey.TagEntitiesOld, dbkey.TagBlockExtraData, dbkey.TagConversionData, dbkey.TagChecksums}
 
-// Keys on a per-world basis. These are found only once in a leveldb world save.
-const (
-	keyAutonomousEntities = "AutonomousEntities"
-	keyOverworld          = "Overworld"
-	keyMobEvents          = "mobevents"
-	keyBiomeData          = "BiomeData"
-	keyScoreboard         = "scoreboard"
-	keyLocalPlayer        = "~local_player"
-)
+// actorKeySize is the length of an actor's id as stored in digp records
+// and actorprefix keys.
+const actorKeySize = 8
 
-const (
-	finalisationGenerated = iota + 1
-	finalisationPopulated
-)
+// appendActorKey appends id the way BDS stores it in keys: the high half
+// negated, then the low half, both big-endian. A unique id 0xfffffffa00000005
+// becomes 00000006 00000005.
+func appendActorKey(b []byte, id int64) []byte {
+	b = binary.BigEndian.AppendUint32(b, uint32(-int32(id>>32))) //nolint:gosec // raw int32 bits
+	return binary.BigEndian.AppendUint32(b, uint32(id))          //nolint:gosec // low half
+}
+
+// actorIDFromKey reverses appendActorKey. b must hold actorKeySize bytes.
+func actorIDFromKey(b []byte) int64 {
+	hi := -int32(binary.BigEndian.Uint32(b)) //nolint:gosec // raw int32 bits
+	return int64(hi)<<32 | int64(binary.BigEndian.Uint32(b[4:]))
+}
+
+// entityIndex returns the actorprefix key of an actor.
+func entityIndex(id int64) []byte {
+	return appendActorKey([]byte(dbkey.ActorPrefix), id)
+}

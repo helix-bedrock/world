@@ -8,7 +8,7 @@ import (
 	"fmt"
 
 	"github.com/helix-bedrock/world/chunk"
-	"github.com/helix-bedrock/world/leveldb/iterator"
+	"github.com/helix-bedrock/world/dbkey"
 )
 
 // ColumnIterator iterates over a DB's position/column pairs in key order.
@@ -23,7 +23,7 @@ import (
 // safe to use multiple iterators concurrently, with each in a dedicated
 // goroutine.
 type ColumnIterator struct {
-	dbIter iterator.Iterator
+	dbIter KVIterator
 	db     *DB
 	r      *IteratorRange
 
@@ -38,7 +38,7 @@ type ColumnIterator struct {
 func newColumnIterator(db *DB, r *IteratorRange) *ColumnIterator {
 	return &ColumnIterator{
 		db:     db,
-		dbIter: db.ldb.NewIterator(nil, nil),
+		dbIter: db.kv.NewIterator(nil),
 		seen:   make(map[dbKey]struct{}),
 		r:      r,
 	}
@@ -51,7 +51,7 @@ func (iter *ColumnIterator) Next() bool {
 	for iter.err == nil && iter.dbIter.Next() {
 		k := iter.dbIter.Key()
 		kLen := len(k)
-		if (kLen != 9 && kLen != 13) || (k[kLen-1] != keyVersion && k[kLen-1] != keyVersionOld) {
+		if (kLen != 9 && kLen != 13) || (k[kLen-1] != dbkey.TagVersion && k[kLen-1] != dbkey.TagVersionOld) {
 			continue
 		}
 		dim := Overworld

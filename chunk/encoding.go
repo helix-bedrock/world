@@ -11,6 +11,7 @@ import (
 	"github.com/helix-bedrock/protocol"
 	"github.com/helix-bedrock/protocol/nbt"
 	"github.com/helix-bedrock/world/blockupgrader"
+	"github.com/helix-bedrock/world/nbtkey"
 )
 
 type (
@@ -85,14 +86,14 @@ func (bpe BlockPaletteEncoding) EncodeBlockState(v uint32) blockEntry {
 // it first if it was saved by an older version.
 func (bpe BlockPaletteEncoding) DecodeBlockState(m map[string]any) (uint32, error) {
 	// Decode the name and version of the block entry.
-	name, _ := m["name"].(string)
-	version, _ := m["version"].(int32)
+	name, _ := m[nbtkey.BlockName].(string)
+	version, _ := m[nbtkey.Version].(int32)
 
 	// Now check for a state field.
-	stateI, ok := m["states"]
-	if version < 17694723 {
+	stateI, ok := m[nbtkey.States]
+	if version < firstStateVersion {
 		// This entry is a pre-1.13 block state, so decode the meta value instead.
-		meta, _ := m["val"].(int16)
+		meta, _ := m[nbtkey.LegacyMeta].(int16)
 
 		// Upgrade the pre-1.13 state into a post-1.13 state.
 		if bpe.Upgrader == nil {
@@ -209,4 +210,47 @@ func (networkEncoding) decodePalette(buf *bytes.Buffer, blockSize paletteSize, _
 		blocks[i] = uint32(temp)
 	}
 	return &Palette{values: blocks, size: blockSize}, nil
+}
+
+// NetworkHashEncoding is NetworkEncoding for clients told to use block
+// network hashes (StartGame's UseBlockNetworkIDHashes), as BDS 1.26.60
+// does: block palettes hold each state's hash instead of its runtime ID.
+// Biome palettes are written as by NetworkEncoding.
+var NetworkHashEncoding networkHashEncoding
+
+// networkHashEncoding implements NetworkHashEncoding.
+type networkHashEncoding struct{}
+
+func (networkHashEncoding) network() byte { return 1 }
+func (networkHashEncoding) encodePalette(buf *bytes.Buffer, p *Palette, e paletteEncoding) {
+	bpe, ok := e.(BlockPaletteEncoding)
+	if !ok {
+		NetworkEncoding.encodePalette(buf, p, e)
+		return
+	}
+	if p.size != 0 {
+		_ = protocol.WriteVarint32(buf, int32(p.Len()))
+	}
+	for _, val := range p.values {
+		h, _ := bpe.Blocks.RuntimeIDToHash(val)
+		_ = protocol.WriteVarint32(buf, int32(h)) //nolint:gosec // hashes are sent as their raw bits
+	}
+}
+func (networkHashEncoding) decodePalette(buf *bytes.Buffer, blockSize paletteSize, e paletteEncoding) (*Palette, error) {
+	p, err := NetworkEncoding.decodePalette(buf, blockSize, e)
+	if err != nil {
+		return nil, err
+	}
+	bpe, ok := e.(BlockPaletteEncoding)
+	if !ok {
+		return p, nil
+	}
+	for i, h := range p.values {
+		rid, ok := bpe.Blocks.HashToRuntimeID(h)
+		if !ok {
+			return nil, fmt.Errorf("unknown block network hash %#x", h)
+		}
+		p.values[i] = rid
+	}
+	return p, nil
 }

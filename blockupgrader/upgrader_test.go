@@ -51,6 +51,24 @@ func TestUpgrade(t *testing.T) {
 				"big_dripleaf_head": byte(1), "big_dripleaf_tilt": "none", "minecraft:cardinal_direction": "north",
 			}, Version: 18095666},
 		},
+		{
+			name: "pumpkin with a number as cardinal direction",
+			in: BlockState{Name: "minecraft:carved_pumpkin", Properties: map[string]any{
+				"minecraft:cardinal_direction": int32(1),
+			}, Version: 18087936},
+			want: BlockState{Name: "minecraft:carved_pumpkin", Properties: map[string]any{
+				"minecraft:cardinal_direction": "west",
+			}, Version: 18087969},
+		},
+		{
+			name: "1.26.70 repeater lock",
+			in: BlockState{Name: "minecraft:unpowered_repeater", Properties: map[string]any{
+				"minecraft:cardinal_direction": "west", "repeater_delay": int32(0),
+			}, Version: 18168865},
+			want: BlockState{Name: "minecraft:unpowered_repeater", Properties: map[string]any{
+				"minecraft:cardinal_direction": "west", "repeater_delay": int32(0), "locked": byte(0),
+			}, Version: 18168865},
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

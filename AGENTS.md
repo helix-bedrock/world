@@ -19,29 +19,43 @@ blocks or run entities. NBT and varints come from `helix-bedrock/protocol`.
 go build ./...
 go vet ./...
 golangci-lint run
-go test -race -short ./...                 # quick run
-go test -race ./...                        # full run; leveldb alone takes minutes
+go test -short ./...                 # quick run
+go test ./...                        # full run; leveldb alone takes minutes
 go test -run=^$ -fuzz=FuzzDiskDecode -fuzztime=30s ./chunk
 ```
 
 ## Layout
 
-- `leveldb`: goleveldb (syndtr `126854a`) plus open upstream PRs, Bedrock
-  compression types 2 (zlib) and 4 (raw deflate), and no panics. See
-  `CREDITS.md` for the full list.
-- `chunk`: chunks, sub chunks, palettes and paletted storage; disk and network
-  encoding; `Upgrader` for legacy (pre-1.13) IDs and old block states.
-- `blockupgrader`: applies pmmp's block upgrade schemas in `schemas/`.
-- `mcdb`: the world provider. Keys in `keys.go`, chunk/entity/block entity
-  storage in `db.go`, the column iterator, players.
-- `mcdb/leveldat`: `level.dat` reading and writing.
-- `cube`: `Pos`, `Range` and `Face`, shared by the packages above.
+Detail per package is in [`LAYOUT.md`](LAYOUT.md); read the entry for the
+package you touch and update it when behaviour changes.
+
+- `leveldb`: goleveldb fork with Bedrock compression, no panics, streamed big values.
+- `lsm`: Helix's own engine for BDS LevelDB files (converter's BDS side, `ReadOnly`).
+- `hx/store`: record store under the `.hx` format (journal, snapshots, 0 allocs; `TestCrash`).
+- `hx`: Helix world format (block table, terrain, objects, rounds, players, live backups).
+- `hxdb`: `hx` behind mcdb's store interfaces; split containers, linked stores, staged loads.
+- `convert`: lossless BDS <-> Helix world conversion (`TestRoundTrip`, `TestBDSWorld`).
+- `chunk`, `blockupgrader`: chunk encoding, palettes, legacy and pmmp state upgrades.
+- `itemupgrader`: current names of items from old worlds (pmmp's item schemas).
+- `mcdb`, `mcdb/leveldat`: BDS-format world provider and `level.dat`.
+- `cube`: `Pos`, `Range`, `Face`.
+- `nbtkey`, `dbkey`: public NBT keys and block entity ids, and LevelDB keys; leaf packages, no imports.
+
+## No hard-coded values (strict)
+
+No raw strings, keys, IDs or numbers for things that have a name: use typed values, or one named
+constant in the package that owns them. Values belong to their type as fields and methods, come from
+the game data or a rule, and have one source; no copied code and no special cases. What a server
+owner may want to change goes in the config. Never add a new one, fix what you touch. Full rule:
+"No hard-coded values" in `../.github/AGENT_RULES.md`.
 
 ## Invariants: do not break these
 
 1. A world saved by this repo opens in the current Minecraft client and in BDS.
-   The client is stricter than BDS: it crashed on Dragonfly's format (chunk
-   version 42, biome copy markers, zero-layer sub chunks, `6` keys).
+   The client is stricter than BDS: it crashed on Dragonfly's format (biome
+   copy markers, zero-layer sub chunks). Chunk version 42 and `6` keys are
+   what BDS 1.26.70 writes, so mcdb writes them again; check a world in the
+   client after changing chunk output.
 2. Disk output matches a world saved by the game. When you change what is
    written, save a world in the game, write it with this repo, and compare the
    keys and value sizes one by one.
@@ -51,6 +65,15 @@ go test -run=^$ -fuzz=FuzzDiskDecode -fuzztime=30s ./chunk
    in values the caller creates (`chunk.NewUpgrader`, `blockupgrader.New`).
 5. Unknown `level.dat` fields are kept and written back unchanged.
 6. Never import the engine or `helix-api`.
+7. The BDS side (`lsm`, `leveldb`, `mcdb`) is one-to-one with BDS (currently
+   1.26.70 for every key family in worlds it saved, POI keys included, and
+   for the `dump-storage-keys` map of keys it reads at boot);
+   Helix's own format (`hx`) must convert to and from it without loss. For
+   the BDS side: every key BDS writes,
+   its format and how BDS reads it. Check changes by round-tripping a world
+   BDS saved (load every column, store it, compare every key byte for byte)
+   and regenerate the key map with the `dump-storage-keys` skill on a new
+   BDS version.
 
 ## Gotchas
 

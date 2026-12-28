@@ -188,6 +188,31 @@ func (h *dbCorruptHarness) removeOne(ft storage.FileType) {
 	}
 }
 
+// waitObsoleteTables waits until the tables that compactions replaced are gone from the storage.
+// They are removed in the background; what is left when the DB closes goes at the next open, but a
+// recovery would read those tables too and find entries the test expects to be lost.
+func (h *dbCorruptHarness) waitObsoleteTables() {
+	h.t.Helper()
+	v := h.db.s.version()
+	live := 0
+	for _, tables := range v.levels {
+		live += len(tables)
+	}
+	v.release()
+	var fds []storage.FileDesc
+	for range 1000 {
+		var err error
+		if fds, err = h.stor.List(storage.TypeTable); err != nil {
+			h.t.Fatal("get files: ", err)
+		}
+		if len(fds) == live {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	h.t.Fatalf("%d tables in the storage, %d in use", len(fds), live)
+}
+
 func (h *dbCorruptHarness) check(min, max int) {
 	p := &h.dbHarness
 	t := p.t
@@ -472,7 +497,7 @@ func TestCorruptDB_RecoverTable(t *testing.T) {
 	h.compactRangeAt(0, "", "")
 	h.compactRangeAt(1, "", "")
 	seq := h.db.seq
-	time.Sleep(100 * time.Millisecond) // Wait lazy reference finish tasks
+	h.waitObsoleteTables()
 	h.closeDB()
 	h.corrupt(storage.TypeTable, 0, 1000, 1)
 	h.corrupt(storage.TypeTable, 3, 10000, 1)

@@ -1,0 +1,25 @@
+{
+    "maxVersionMajor": 1,
+    "maxVersionMinor": 20,
+    "maxVersionPatch": 0,
+    "maxVersionRevision": 33,
+    "remappedPropertyValues": {
+        "minecraft:carved_pumpkin": {
+            "minecraft:cardinal_direction": "direction_00"
+        },
+        "minecraft:lit_pumpkin": {
+            "minecraft:cardinal_direction": "direction_00"
+        },
+        "minecraft:pumpkin": {
+            "minecraft:cardinal_direction": "direction_00"
+        }
+    },
+    "remappedPropertyValuesIndex": {
+        "direction_00": [
+            {"old": {"int": 0}, "new": {"string": "south"}},
+            {"old": {"int": 1}, "new": {"string": "west"}},
+            {"old": {"int": 2}, "new": {"string": "north"}},
+            {"old": {"int": 3}, "new": {"string": "east"}}
+        ]
+    }
+}

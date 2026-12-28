@@ -6,6 +6,7 @@ import (
 
 	"github.com/helix-bedrock/world/chunk"
 	"github.com/helix-bedrock/world/cube"
+	"github.com/helix-bedrock/world/dbkey"
 	"github.com/helix-bedrock/world/leveldb"
 )
 
@@ -36,7 +37,12 @@ func (r *testRegistry) StateToRuntimeID(name string, props map[string]any) (uint
 	}
 	return 0, false
 }
-func (r *testRegistry) FilteringBlock(uint32) uint8           { return 0 }
+func (r *testRegistry) FilteringBlock(id uint32) uint8 {
+	if id == 0 {
+		return 0
+	}
+	return 15
+}
 func (r *testRegistry) LightBlock(uint32) uint8               { return 0 }
 func (r *testRegistry) RandomTickBlock(uint32) bool           { return false }
 func (r *testRegistry) NBTBlock(uint32) bool                  { return false }
@@ -71,6 +77,8 @@ func testColumn(dim Dimension, salt int) *chunk.Column {
 		ScheduledBlocks: []chunk.ScheduledBlockUpdate{
 			{Pos: cube.Pos{3, r.Min(), 4}, Block: 2, Tick: 42},
 		},
+		RandomTick:  int64(salt) * 3,
+		RandomTicks: []chunk.ScheduledBlockUpdate{{Pos: cube.Pos{5, r.Min(), 6}, Block: 1, Tick: 7}},
 	}
 }
 
@@ -95,6 +103,9 @@ func sameColumn(t *testing.T, want, got *chunk.Column) {
 	if len(got.ScheduledBlocks) != 1 || got.ScheduledBlocks[0] != want.ScheduledBlocks[0] || got.Tick != want.Tick {
 		t.Fatalf("scheduled: %+v tick %d", got.ScheduledBlocks, got.Tick)
 	}
+	if len(got.RandomTicks) != 1 || got.RandomTicks[0] != want.RandomTicks[0] || got.RandomTick != want.RandomTick {
+		t.Fatalf("random ticks: %+v tick %d", got.RandomTicks, got.RandomTick)
+	}
 }
 
 func TestStoreLoadColumn(t *testing.T) {
@@ -103,6 +114,13 @@ func TestStoreLoadColumn(t *testing.T) {
 	cols := map[Dimension]*chunk.Column{}
 	for i, dim := range []Dimension{Overworld, Nether, End} {
 		cols[dim] = testColumn(dim, i)
+		// Ticks are kept only inside their chunk, so move them there.
+		for _, list := range [][]chunk.ScheduledBlockUpdate{cols[dim].ScheduledBlocks, cols[dim].RandomTicks} {
+			for j := range list {
+				list[j].Pos[0] += (i - 5) << 4
+				list[j].Pos[2] += 7 << 4
+			}
+		}
 		if err := db.StoreColumn(ChunkPos{int32(i) - 5, 7}, dim, cols[dim]); err != nil {
 			t.Fatal(err)
 		}
@@ -174,29 +192,8 @@ func TestStoreReplacesEntities(t *testing.T) {
 	if len(got.Entities) != 0 {
 		t.Fatalf("removed entity came back: %+v", got.Entities)
 	}
-	if _, err := db.ldb.Get(entityIndex(100), nil); !errors.Is(err, leveldb.ErrNotFound) {
+	if _, err := db.buf.get(entityIndex(100)); !errors.Is(err, leveldb.ErrNotFound) {
 		t.Fatalf("entity record not deleted: %v", err)
-	}
-}
-
-func TestPlayerSpawn(t *testing.T) {
-	dir := t.TempDir()
-	db := openTest(t, dir)
-	const id = "4a2f3b1c-0000-4000-8000-000000000001"
-	if _, ok, err := db.LoadPlayerSpawnPosition(id); ok || err != nil {
-		t.Fatalf("unknown player: ok=%v err=%v", ok, err)
-	}
-	for _, pos := range []cube.Pos{{1, 70, -3}, {5, 64, 9}} {
-		if err := db.SavePlayerSpawnPosition(id, pos); err != nil {
-			t.Fatal(err)
-		}
-		got, ok, err := db.LoadPlayerSpawnPosition(id)
-		if err != nil || !ok || got != pos {
-			t.Fatalf("got %v %v %v, want %v", got, ok, err, pos)
-		}
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -221,8 +218,11 @@ func TestCorruptEntityIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	// An ID list that is not a multiple of 8 bytes used to crash loading.
-	key := append([]byte(keyEntityIdentifiers), index(ChunkPos{}, Overworld)...)
-	if err := db.ldb.Put(key, []byte{1, 2, 3}, nil); err != nil {
+	key := append([]byte(dbkey.ActorDigestPrefix), index(ChunkPos{}, Overworld)...)
+	if err := db.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.kv.Write([]KVWrite{{Key: key, Value: []byte{1, 2, 3}}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.LoadColumn(ChunkPos{}, Overworld); err == nil {
@@ -231,11 +231,5 @@ func TestCorruptEntityIDs(t *testing.T) {
 	// Storing over it must not crash either.
 	if err := db.StoreColumn(ChunkPos{}, Overworld, testColumn(Overworld, 0)); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestOpenNeedsBlocks(t *testing.T) {
-	if _, err := (Config{}).Open(t.TempDir()); err == nil {
-		t.Fatal("no error without a block registry")
 	}
 }

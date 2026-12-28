@@ -2,8 +2,10 @@
 // https://github.com/df-mc/dragonfly/blob/1793369709ceed934675d69e86ff6c828e4216c8/server/world/mcdb/db.go
 //
 // Changed for Helix: plain ChunkPos/Dimension types instead of engine ones,
-// level.dat data exposed directly, player IDs as strings, no panics, and
-// length checks on data read from disk.
+// level.dat data exposed directly, player IDs as strings, no panics, length
+// checks on data read from disk, and keys, values and write timing matching
+// BDS 1.26.60 (buffered 5-second batches, actor key byte order, chunk
+// metadata, finalisation, digests and legacy key cleanup).
 
 package mcdb
 
@@ -12,38 +14,54 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
+	"math"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/helix-bedrock/protocol/nbt"
 	"github.com/helix-bedrock/world/chunk"
 	"github.com/helix-bedrock/world/cube"
+	"github.com/helix-bedrock/world/dbkey"
 	"github.com/helix-bedrock/world/leveldb"
 	"github.com/helix-bedrock/world/mcdb/leveldat"
+	"github.com/helix-bedrock/world/nbtkey"
 )
 
 // DB reads and writes a Bedrock world: the LevelDB database in its db
 // folder and its level.dat.
 //
-// LoadColumn, StoreColumn and the player methods may be called from any
-// goroutine; LevelDB orders concurrent access. Callers must not store the
-// same column from two goroutines at once. LevelDat and Close must not run
-// concurrently with anything else.
+// Writes are buffered and reach LevelDB as one batch every FlushInterval,
+// as BDS does; reads see buffered writes at once. LoadColumn, StoreColumn,
+// Flush and the player methods may be called from any goroutine. Callers
+// must not store the same column from two goroutines at once. LevelDat and
+// Close must not run concurrently with anything else.
 type DB struct {
 	conf Config
-	ldb  *leveldb.DB
+	kv   KV
+	buf  *writeBuffer
+	meta *metaDictionary
 	dir  string
 	ldat *leveldat.Data
 	// ldatFile keeps every level.dat field, including ones Data does not
 	// know, so they are written back unchanged.
 	ldatFile *leveldat.LevelDat
+	// entityMu orders the entity part of chunk saves: reading the old digp and actor records,
+	// deciding what to delete and applying the writes happen as one step, so a chunk an entity
+	// walked out of always sees the record the chunk it walked into wrote.
+	entityMu sync.Mutex
+
+	stop, stopped chan struct{}
+	// gate keeps big chunk loads under Config.LoadBudget; nil for no limit.
+	gate *loadGate
 }
 
 // Open opens the world in dir with the block registry passed and default
-// options. See Config.Open.
+// options. blocks may be nil; see Config.Blocks.
 func Open(dir string, blocks chunk.BlockRegistry) (*DB, error) {
 	return Config{Blocks: blocks}.Open(dir)
 }
@@ -53,90 +71,55 @@ func (db *DB) LevelDat() *leveldat.Data {
 	return db.ldat
 }
 
-// playerData holds the fields that indicate where player data is stored for a player with a specific UUID.
-type playerData struct {
-	UUID         string `nbt:"MsaId"`
-	ServerID     string `nbt:"ServerId"`
-	SelfSignedID string `nbt:"SelfSignedId"`
-}
-
-// LoadPlayerSpawnPosition loads the players spawn position stored in the level.dat from their UUID.
-// The id is the player's UUID in its usual text form.
-func (db *DB) LoadPlayerSpawnPosition(id string) (pos cube.Pos, exists bool, err error) {
-	serverData, _, exists, err := db.loadPlayerData(id)
-	if !exists || err != nil {
-		return cube.Pos{}, exists, err
+// flushLoop flushes buffered writes every FlushInterval until Close.
+func (db *DB) flushLoop() {
+	defer close(db.stopped)
+	if db.conf.FlushInterval < 0 {
+		<-db.stop
+		return
 	}
-	x, okX := serverData["SpawnX"].(int32)
-	y, okY := serverData["SpawnY"].(int32)
-	z, okZ := serverData["SpawnZ"].(int32)
-	if !okX || !okY || !okZ {
-		return cube.Pos{}, true, fmt.Errorf("error reading spawn fields from server data for player %v", id)
-	}
-	return cube.Pos{int(x), int(y), int(z)}, true, nil
-}
-
-// loadPlayerData loads the data stored in a LevelDB database for a specific UUID.
-func (db *DB) loadPlayerData(id string) (serverData map[string]any, key string, exists bool, err error) {
-	data, err := db.ldb.Get([]byte("player_"+id), nil)
-	if errors.Is(err, leveldb.ErrNotFound) {
-		return nil, "", false, nil
-	} else if err != nil {
-		return nil, "", true, fmt.Errorf("error reading player data for uuid %v: %w", id, err)
-	}
-
-	var d playerData
-	if err := nbt.UnmarshalEncoding(data, &d, nbt.LittleEndian); err != nil {
-		return nil, "", true, fmt.Errorf("error decoding player data for uuid %v: %w", id, err)
-	}
-	if d.UUID != id || d.ServerID == "" {
-		return nil, d.ServerID, true, fmt.Errorf("invalid player data for uuid %v: %v", id, d)
-	}
-	serverDB, err := db.ldb.Get([]byte(d.ServerID), nil)
-	if err != nil {
-		return nil, d.ServerID, true, fmt.Errorf("error reading server data for player %v (%v): %w", id, d.ServerID, err)
-	}
-
-	if err := nbt.UnmarshalEncoding(serverDB, &serverData, nbt.LittleEndian); err != nil {
-		return nil, d.ServerID, true, fmt.Errorf("error decoding server data for player %v", id)
-	}
-	return serverData, d.ServerID, true, nil
-}
-
-// SavePlayerSpawnPosition saves the player spawn position passed to the levelDB database.
-func (db *DB) SavePlayerSpawnPosition(id string, pos cube.Pos) error {
-	_, err := db.ldb.Get([]byte("player_"+id), nil)
-	d := make(map[string]any)
-	k := "player_server_" + id
-
-	if errors.Is(err, leveldb.ErrNotFound) {
-		data, err := nbt.MarshalEncoding(playerData{UUID: id, ServerID: k}, nbt.LittleEndian)
-		if err != nil {
-			return fmt.Errorf("encode player data (uuid=%v): %w", id, err)
+	t := time.NewTicker(db.conf.FlushInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-db.stop:
+			return
+		case <-t.C:
+			if err := db.Flush(); err != nil {
+				db.conf.Log.Error(err.Error())
+			}
 		}
-		if err := db.ldb.Put([]byte("player_"+id), data, nil); err != nil {
-			return fmt.Errorf("write player data (uuid=%v): %w", id, err)
-		}
-	} else if err != nil {
-		return fmt.Errorf("read player data (uuid=%v): %w", id, err)
-	} else if d, k, _, err = db.loadPlayerData(id); err != nil {
-		return err
 	}
-	d["SpawnX"], d["SpawnY"], d["SpawnZ"] = int32(pos.X()), int32(pos.Y()), int32(pos.Z())
+}
 
-	data, err := nbt.MarshalEncoding(d, nbt.LittleEndian)
-	if err != nil {
-		return fmt.Errorf("encode server data for player %v: %w", id, err)
+// Flush writes every buffered write to LevelDB now, as one batch.
+func (db *DB) Flush() error {
+	var extra *txn
+	if b, changed, err := db.meta.encode(); err != nil {
+		db.conf.Log.Error("flush: " + err.Error())
+	} else if changed {
+		extra = &txn{}
+		extra.Put([]byte(dbkey.ChunkMetaData), b)
 	}
-	if err = db.ldb.Put([]byte(k), data, nil); err != nil {
-		return fmt.Errorf("write server data for player %v: %w", id, err)
+	if err := db.buf.flush(extra); err != nil {
+		if extra != nil {
+			db.meta.markDirty()
+		}
+		return fmt.Errorf("mcdb: %w", err)
 	}
 	return nil
 }
 
+// ErrNoBlocks is returned by column calls on a DB opened without
+// Config.Blocks.
+var ErrNoBlocks = errors.New("no block registry: Config.Blocks is not set")
+
 // LoadColumn reads the column at a position in a dimension. If no column
 // exists there, errors.Is(err, leveldb.ErrNotFound) is true.
 func (db *DB) LoadColumn(pos ChunkPos, dim Dimension) (*chunk.Column, error) {
+	if db.conf.Blocks == nil {
+		return nil, fmt.Errorf("load column %v: %w", pos, ErrNoBlocks)
+	}
 	if _, ok := dim.Range(); !ok {
 		return nil, fmt.Errorf("load column %v: unknown dimension %v", pos, dim)
 	}
@@ -148,28 +131,45 @@ func (db *DB) LoadColumn(pos ChunkPos, dim Dimension) (*chunk.Column, error) {
 	return col, nil
 }
 
-// chunkVersion is the chunk format version written. 41 is what Minecraft
-// 1.26.52 itself writes (seen in its saved worlds); Dragonfly wrote 42.
-const chunkVersion = 41
+// chunkVersion is the chunk format version BDS 1.26.60 writes. BDS marks a
+// chunk with any other version for upgrade.
+const chunkVersion = 42
+
+// legacyEntitiesBelow is the chunk version below which BDS still migrates
+// entities from dbkey.TagEntitiesOld.
+const legacyEntitiesBelow = 40
 
 func (db *DB) column(k dbKey) (*chunk.Column, error) {
 	var cdata chunk.SerialisedData
 	col := new(chunk.Column)
 
-	ver, err := db.version(k)
+	defer db.leaveLoad(db.enterLoad(k))
+	rd, err := db.readChunk(k)
+	if err != nil {
+		return nil, fmt.Errorf("read chunk keys: %w", err)
+	}
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			rd.release()
+		}
+	}
+	defer release()
+	ver, err := db.version(rd, k)
 	if err != nil {
 		return nil, fmt.Errorf("read version: %w", err)
 	}
 	if ver != chunkVersion {
 		db.conf.Log.Debug("column: unsupported chunk version, trying to load anyway", "X", k.pos[0], "Z", k.pos[1], "dimension", fmt.Sprint(k.dim), "ver", ver)
 	}
-	cdata.Biomes, err = db.biomes(k)
+	cdata.Biomes, col.HeightMap, err = db.biomes(rd, k)
 	if err != nil && !errors.Is(err, leveldb.ErrNotFound) {
 		// Some chunks still use 2D chunk data and might not have this field, in
 		// which case we can just move on.
 		return nil, fmt.Errorf("read biomes: %w", err)
 	}
-	cdata.SubChunks, err = db.subChunks(k)
+	cdata.SubChunks, err = db.subChunks(rd, k)
 	if err != nil {
 		return nil, fmt.Errorf("read sub chunks: %w", err)
 	}
@@ -178,48 +178,55 @@ func (db *DB) column(k dbKey) (*chunk.Column, error) {
 	if err != nil {
 		return nil, fmt.Errorf("decode chunk data: %w", err)
 	}
-	legacy, err := db.legacyStates(k)
+	legacy, err := rd.has(k.Sum(dbkey.TagLegacyStates))
 	if err != nil {
 		return nil, fmt.Errorf("read legacy states: %w", err)
 	}
 	if legacy {
 		col.Chunk.MarkLegacyStates()
 	}
-	col.Entities, err = db.entities(k)
-	if err != nil && !errors.Is(err, leveldb.ErrNotFound) {
-		// Not all chunks need to have entities, so an ErrNotFound is fine here.
-		return nil, fmt.Errorf("read entities: %w", err)
+	if col.Finalisation, err = db.finalisation(rd, k); err != nil {
+		return nil, fmt.Errorf("read finalisation: %w", err)
+	}
+	if col.MetaDataHash, col.BlendingData, err = db.metaData(rd, k); err != nil {
+		return nil, fmt.Errorf("read metadata: %w", err)
+	}
+	if col.Extra, err = db.extraTags(rd, k); err != nil {
+		return nil, fmt.Errorf("read chunk keys: %w", err)
 	}
 	col.BlockEntities, err = db.blockEntities(k)
 	if err != nil && !errors.Is(err, leveldb.ErrNotFound) {
 		// Same as with entities, an ErrNotFound is fine here.
 		return nil, fmt.Errorf("read block entities: %w", err)
 	}
-	col.ScheduledBlocks, col.Tick, err = db.scheduledUpdates(k)
+	col.ScheduledBlocks, col.Tick, err = db.scheduledUpdates(rd, k, dbkey.TagPendingTicks)
 	if err != nil && !errors.Is(err, leveldb.ErrNotFound) {
 		return nil, fmt.Errorf("read scheduled updates: %w", err)
+	}
+	col.RandomTicks, col.RandomTick, err = db.scheduledUpdates(rd, k, dbkey.TagRandomTicks)
+	if err != nil && !errors.Is(err, leveldb.ErrNotFound) {
+		return nil, fmt.Errorf("read random ticks: %w", err)
+	}
+	// Entity records are read one by one through the write buffer, which needs no flush
+	// held off, so flushes may run meanwhile: a chunk of hundreds of big records (items
+	// holding shulker boxes of books) takes seconds to read, and a flush waiting that long
+	// would hold off every other chunk load behind it. A record a flush deletes meanwhile
+	// is skipped as missing; the chunk's other keys are already read.
+	release()
+	col.Entities, err = db.entities(rd, k, ver)
+	if err != nil && !errors.Is(err, leveldb.ErrNotFound) {
+		// Not all chunks need to have entities, so an ErrNotFound is fine here.
+		return nil, fmt.Errorf("read entities: %w", err)
 	}
 	return col, nil
 }
 
-// legacyStates reports whether the chunk was saved with keyLegacyStates present.
-func (db *DB) legacyStates(k dbKey) (bool, error) {
-	_, err := db.ldb.Get(k.Sum(keyLegacyStates), nil)
+func (db *DB) version(rd *chunkReader, k dbKey) (byte, error) {
+	p, err := rd.get(k.Sum(dbkey.TagVersion))
 	if errors.Is(err, leveldb.ErrNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
-func (db *DB) version(k dbKey) (byte, error) {
-	p, err := db.ldb.Get(k.Sum(keyVersion), nil)
-	if errors.Is(err, leveldb.ErrNotFound) {
-		// Although the version at `keyVersion` may not be found, there is
-		// another `keyVersionOld` where the version may be found.
-		if p, err = db.ldb.Get(k.Sum(keyVersionOld), nil); err != nil {
+		// Although the version at `dbkey.TagVersion` may not be found, there is
+		// another `dbkey.TagVersionOld` where the version may be found.
+		if p, err = rd.get(k.Sum(dbkey.TagVersionOld)); err != nil {
 			return 0, err
 		}
 	}
@@ -232,52 +239,99 @@ func (db *DB) version(k dbKey) (byte, error) {
 	return p[0], nil
 }
 
-func (db *DB) biomes(k dbKey) ([]byte, error) {
-	biomes, err := db.ldb.Get(k.Sum(key3DData), nil)
+// finalisation reads dbkey.TagFinalisation. Like BDS, a chunk without one is
+// finished.
+func (db *DB) finalisation(rd *chunkReader, k dbKey) (chunk.Finalisation, error) {
+	p, err := rd.get(k.Sum(dbkey.TagFinalisation))
+	if errors.Is(err, leveldb.ErrNotFound) {
+		return chunk.DefaultFinalisation(), nil
+	}
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
-	// The first 512 bytes is a heightmap (16*16 int16s), the biomes follow. We
-	// calculate a heightmap on startup so the heightmap can be discarded.
-	if n := len(biomes); n <= 512 {
-		return nil, fmt.Errorf("expected at least 513 bytes for 3D data, got %v", n)
+	if len(p) != 4 {
+		return 0, fmt.Errorf("expected 4 bytes, got %v", len(p))
 	}
-	return biomes[512:], nil
+	return chunk.Finalisation(int32(binary.LittleEndian.Uint32(p))), nil //nolint:gosec // raw int32 bits
 }
 
-func (db *DB) subChunks(k dbKey) ([][]byte, error) {
+// metaData reads dbkey.TagMetaDataHash and dbkey.TagBlendingData. Missing keys give
+// zero values: BDS infers metadata for such chunks.
+func (db *DB) metaData(rd *chunkReader, k dbKey) (uint64, []byte, error) {
+	var h uint64
+	p, err := rd.get(k.Sum(dbkey.TagMetaDataHash))
+	if err == nil {
+		if len(p) != 8 {
+			return 0, nil, fmt.Errorf("expected 8 hash bytes, got %v", len(p))
+		}
+		h = binary.LittleEndian.Uint64(p)
+	} else if !errors.Is(err, leveldb.ErrNotFound) {
+		return 0, nil, err
+	}
+	blend, err := rd.get(k.Sum(dbkey.TagBlendingData))
+	if errors.Is(err, leveldb.ErrNotFound) {
+		return h, nil, nil
+	}
+	if err != nil {
+		return 0, nil, err
+	}
+	return h, slices.Clone(blend), nil
+}
+
+func (db *DB) biomes(rd *chunkReader, k dbKey) ([]byte, []int16, error) {
+	biomes, err := rd.get(k.Sum(dbkey.TagData3D))
+	if err != nil {
+		return nil, nil, err
+	}
+	// The first 512 bytes are the height map (16*16 int16s), the biomes follow.
+	if n := len(biomes); n <= heightMapSize {
+		return nil, nil, fmt.Errorf("expected at least 513 bytes for 3D data, got %v", n)
+	}
+	return biomes[heightMapSize:], decodeHeightMap(biomes), nil
+}
+
+func (db *DB) subChunks(rd *chunkReader, k dbKey) ([][]byte, error) {
 	r, _ := k.dim.Range()
 	sub := make([][]byte, (r.Height()>>4)+1)
 
 	var err error
 	for i := range sub {
-		y := uint8(i + (r[0] >> 4))
-		sub[i], err = db.ldb.Get(k.Sum(keySubChunkData, y), nil)
+		y := uint8(i + (r[0] >> 4)) //nolint:gosec // sub chunk Y is stored as a raw byte
+		sub[i], err = rd.get(k.Sum(dbkey.TagSubChunk, y))
 		if errors.Is(err, leveldb.ErrNotFound) {
 			// No sub chunk present at this Y level. We skip this one and move
 			// to the next, which might still be present.
 			continue
 		} else if err != nil {
-			return nil, fmt.Errorf("sub chunk %v: %w", int8(i), err)
+			return nil, fmt.Errorf("sub chunk %v: %w", int8(i), err) //nolint:gosec // index fits
 		}
 	}
 	return sub, nil
 }
 
-func (db *DB) entities(k dbKey) ([]chunk.Entity, error) {
+func (db *DB) entities(rd *chunkReader, k dbKey, ver byte) ([]chunk.Entity, error) {
 	// https://learn.microsoft.com/en-us/minecraft/creator/documents/actorstorage
-	ids, err := db.ldb.Get(append([]byte(keyEntityIdentifiers), index(k.pos, k.dim)...), nil)
+	ids, err := db.buf.get(append([]byte(dbkey.ActorDigestPrefix), index(k.pos, k.dim)...))
 	if err != nil {
-		// Key not found, try old method of loading entities.
-		return db.entitiesOld(k)
+		if errors.Is(err, leveldb.ErrNotFound) && ver < legacyEntitiesBelow {
+			// BDS only migrates the old entity key for old chunks.
+			return db.entitiesOld(rd, k)
+		}
+		return nil, err
 	}
-	if len(ids)%8 != 0 {
+	if len(ids)%actorKeySize != 0 {
 		return nil, fmt.Errorf("entity ID list has %d bytes, not a multiple of 8", len(ids))
 	}
-	entities := make([]chunk.Entity, 0, len(ids)/8)
-	for i := 0; i < len(ids); i += 8 {
-		id := int64(binary.LittleEndian.Uint64(ids[i : i+8]))
-		data, err := db.ldb.Get(entityIndex(id), nil)
+	entities := make([]chunk.Entity, 0, len(ids)/actorKeySize)
+	for i := 0; i < len(ids); i += actorKeySize {
+		id := actorIDFromKey(ids[i : i+actorKeySize])
+		data, err := db.buf.get(entityIndex(id))
+		if errors.Is(err, leveldb.ErrNotFound) {
+			// A record another chunk's save deleted (an entity that walked between chunks,
+			// before Helix kept track of that): skip it rather than lose every entity here.
+			db.conf.Log.Debug("read entity: no record", "ID", id)
+			continue
+		}
 		if err != nil {
 			db.conf.Log.Error("read entity: "+err.Error(), "ID", id)
 			return nil, err
@@ -291,8 +345,8 @@ func (db *DB) entities(k dbKey) ([]chunk.Entity, error) {
 	return entities, nil
 }
 
-func (db *DB) entitiesOld(k dbKey) ([]chunk.Entity, error) {
-	data, err := db.ldb.Get(k.Sum(keyEntitiesOld), nil)
+func (db *DB) entitiesOld(rd *chunkReader, k dbKey) ([]chunk.Entity, error) {
+	data, err := rd.get(k.Sum(dbkey.TagEntitiesOld))
 	if err != nil {
 		return nil, err
 	}
@@ -306,7 +360,7 @@ func (db *DB) entitiesOld(k dbKey) ([]chunk.Entity, error) {
 		if err := dec.Decode(&ent.Data); err != nil {
 			return nil, fmt.Errorf("decode entity nbt: %w", err)
 		}
-		ent.ID, ok = ent.Data["UniqueID"].(int64)
+		ent.ID, ok = ent.Data[nbtkey.UniqueID].(int64)
 		if !ok {
 			db.conf.Log.Error("missing unique ID field, generating random", "data", fmt.Sprint(ent.Data))
 			ent.ID = rand.Int64() //nolint:gosec // an entity ID, not a secret
@@ -318,12 +372,20 @@ func (db *DB) entitiesOld(k dbKey) ([]chunk.Entity, error) {
 
 func (db *DB) blockEntities(k dbKey) ([]chunk.BlockEntity, error) {
 	var blockEntities []chunk.BlockEntity
-
-	data, err := db.ldb.Get(k.Sum(keyBlockEntities), nil)
+	if db.conf.SkipBlockEntities {
+		return nil, nil
+	}
+	rc, _, err := db.blockEntityStream(k)
 	if err != nil {
 		return blockEntities, err
 	}
-
+	data, err := io.ReadAll(rc)
+	if cerr := rc.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return blockEntities, fmt.Errorf("read: %w", err)
+	}
 	buf := bytes.NewBuffer(data)
 	dec := nbt.NewDecoderWithEncoding(buf, nbt.LittleEndian)
 
@@ -338,32 +400,30 @@ func (db *DB) blockEntities(k dbKey) ([]chunk.BlockEntity, error) {
 	return blockEntities, nil
 }
 
-func (db *DB) scheduledUpdates(k dbKey) ([]chunk.ScheduledBlockUpdate, int64, error) {
-	data, err := db.ldb.Get(k.Sum(keyPendingScheduledTicks), nil)
+// scheduledUpdates reads a tick queue, pending ticks or random ticks: both
+// are {currentTick, tickList}.
+func (db *DB) scheduledUpdates(rd *chunkReader, k dbKey, tag byte) ([]chunk.ScheduledBlockUpdate, int64, error) {
+	data, err := rd.get(k.Sum(tag))
 	if err != nil {
 		return nil, 0, err
 	}
-	var m scheduledUpdates
-	if err := nbt.UnmarshalEncoding(data, &m, nbt.LittleEndian); err != nil {
-		return nil, 0, fmt.Errorf("read nbt: %w", err)
+	r, ok := k.dim.Range()
+	if !ok {
+		return nil, 0, fmt.Errorf("unknown dimension %v", k.dim)
 	}
-	updates := make([]chunk.ScheduledBlockUpdate, 0, len(m.TickList))
-	for _, tick := range m.TickList {
-		t, _ := tick["time"].(int64)
-		bl, _ := tick["blockState"].(map[string]any)
-		bpe := chunk.BlockPaletteEncoding{Blocks: db.conf.Blocks, Upgrader: db.conf.Upgrader}
-		block, err := bpe.DecodeBlockState(bl)
-		if err != nil {
-			db.conf.Log.Error("read scheduled updates: decode block state: " + err.Error())
-			continue
-		}
-		updates = append(updates, chunk.ScheduledBlockUpdate{Pos: blockPosFromNBT(tick), Block: block, Tick: t})
-	}
-	return updates, int64(m.CurrentTick), nil
+	bpe := chunk.BlockPaletteEncoding{Blocks: db.conf.Blocks, Upgrader: db.conf.Upgrader}
+	return chunk.DecodeTicks(data, bpe, [2]int32{k.pos[0], k.pos[1]}, r, db.conf.Log)
 }
 
-// StoreColumn stores a column at a position in a dimension.
+// StoreColumn stores a column at a position in a dimension. The column is
+// buffered and reaches LevelDB with the next flush, in one batch with
+// everything else stored until then. Big block entity values are encoded
+// as the flush writes them, so the caller must not change the block
+// entities' data after handing it over.
 func (db *DB) StoreColumn(pos ChunkPos, dim Dimension, col *chunk.Column) error {
+	if db.conf.Blocks == nil {
+		return fmt.Errorf("store column %v: %w", pos, ErrNoBlocks)
+	}
 	if _, ok := dim.Range(); !ok {
 		return fmt.Errorf("store column %v: unknown dimension %v", pos, dim)
 	}
@@ -377,151 +437,187 @@ func (db *DB) StoreColumn(pos ChunkPos, dim Dimension, col *chunk.Column) error 
 	return nil
 }
 
+// blendingNone is the blending data BDS writes for a chunk it generates.
+var blendingNone = []byte{0, 11}
+
 func (db *DB) storeColumn(k dbKey, col *chunk.Column) error {
 	data := chunk.Encode(col.Chunk, chunk.DiskEncoding)
-	n := 8 + len(data.SubChunks) + len(col.Entities)
-	batch := leveldb.MakeBatch(n)
+	t := &txn{}
 
-	db.storeVersion(batch, k, chunkVersion)
-	db.storeBiomes(batch, k, data.Biomes)
-	db.storeSubChunks(batch, k, data.SubChunks, col.Chunk.Range())
-	// No finalisation ('6') key: Minecraft 1.26.52 only keeps it on a few
-	// old chunks and writes none itself, so Helix does not add one either.
-	// Existing keys, including the newer '=' and '@' ones, are left as is.
-	db.storeLegacyStates(batch, k, col.Chunk.LegacyStates())
-	db.storeEntities(batch, k, col.Entities)
-	db.storeBlockEntities(batch, k, col.BlockEntities)
-	db.storeScheduledUpdates(batch, k, col.Tick, col.ScheduledBlocks)
+	hash, err := db.meta.savedHash(col.MetaDataHash, k.dim, db.ldat.RandomSeed, db.ldat.Generator)
+	if err != nil {
+		return fmt.Errorf("chunk metadata: %w", err)
+	}
+	blending := col.BlendingData
+	if blending == nil {
+		blending = blendingNone
+	}
 
-	return db.ldb.Write(batch, nil)
+	t.Put(k.Sum(dbkey.TagVersion), []byte{chunkVersion})
+	t.Put(k.Sum(dbkey.TagMetaDataHash), binary.LittleEndian.AppendUint64(nil, hash))
+	t.Put(k.Sum(dbkey.TagBlendingData), blending)
+	db.storeBiomes(t, k, col.Chunk, col.HeightMap, data.Biomes)
+	db.storeSubChunks(t, k, data.SubChunks, col.Chunk.Range())
+	t.Put(k.Sum(dbkey.TagFinalisation), binary.LittleEndian.AppendUint32(nil, uint32(col.Finalisation))) //nolint:gosec // raw int32 bits
+	for _, tag := range legacyChunkTags {
+		t.Delete(k.Sum(tag))
+	}
+	db.storeLegacyStates(t, k, col.Chunk.LegacyStates())
+	db.storeExtraTags(t, k, col.Extra)
+	if !col.KeepBlockEntities {
+		if err := db.storeBlockEntities(t, k, col.BlockEntities, col.KeepBlockEntitiesAt); err != nil {
+			return fmt.Errorf("block entities: %w", err)
+		}
+	}
+	db.storeScheduledUpdates(t, k, dbkey.TagPendingTicks, col.Tick, col.ScheduledBlocks)
+	db.storeScheduledUpdates(t, k, dbkey.TagRandomTicks, col.RandomTick, col.RandomTicks)
+
+	db.entityMu.Lock()
+	defer db.entityMu.Unlock()
+	db.storeEntities(t, k, col.Entities)
+	db.buf.apply(t)
+	return nil
 }
 
-func (db *DB) storeVersion(batch *leveldb.Batch, k dbKey, ver uint8) {
-	batch.Put(k.Sum(keyVersion), []byte{ver})
-}
-
-// heightMapSize is the 16x16 int16 height map in front of the biomes. It is
-// written as zeros; the height map is recalculated on load.
+// heightMapSize is the 16x16 int16 height map in front of the biomes.
 const heightMapSize = 512
 
-func (db *DB) storeBiomes(batch *leveldb.Batch, k dbKey, biomes []byte) {
-	data := make([]byte, heightMapSize, heightMapSize+len(biomes))
-	batch.Put(k.Sum(key3DData), append(data, biomes...))
+func (db *DB) storeBiomes(t *txn, k dbKey, c *chunk.Chunk, saved []int16, biomes []byte) {
+	data := appendHeightMap(make([]byte, 0, heightMapSize+len(biomes)), c, saved, db.conf.Blocks)
+	t.Put(k.Sum(dbkey.TagData3D), append(data, biomes...))
 }
 
-func (db *DB) storeSubChunks(batch *leveldb.Batch, k dbKey, subChunks [][]byte, r cube.Range) {
+func (db *DB) storeSubChunks(t *txn, k dbKey, subChunks [][]byte, r cube.Range) {
 	for i, sub := range subChunks {
-		key := k.Sum(keySubChunkData, byte(i+(r[0]>>4)))
+		key := k.Sum(dbkey.TagSubChunk, byte(i+(r[0]>>4))) //nolint:gosec // sub chunk Y is stored as a raw byte
 		if len(sub) == 0 {
 			// No layers: the game stores nothing, so remove any
 			// sub chunk previously saved at this Y.
-			batch.Delete(key)
+			t.Delete(key)
 			continue
 		}
-		batch.Put(key, sub)
+		t.Put(key, sub)
 	}
 }
 
-// storeLegacyStates keeps keyLegacyStates while the chunk's derived states are still pending and removes
+// storeLegacyStates keeps dbkey.TagLegacyStates while the chunk's derived states are still pending and removes
 // it once they were recalculated, so a chunk saved with defaulted states is not mistaken for an upgraded one.
-func (db *DB) storeLegacyStates(batch *leveldb.Batch, k dbKey, legacy bool) {
-	key := k.Sum(keyLegacyStates)
+func (db *DB) storeLegacyStates(t *txn, k dbKey, legacy bool) {
+	key := k.Sum(dbkey.TagLegacyStates)
 	if !legacy {
-		batch.Delete(key)
+		t.Delete(key)
 		return
 	}
-	batch.Put(key, []byte{1})
+	t.Put(key, []byte{1})
 }
 
-func (db *DB) storeEntities(batch *leveldb.Batch, k dbKey, entities []chunk.Entity) {
-	idsKey := append([]byte(keyEntityIdentifiers), index(k.pos, k.dim)...)
+// storeEntities writes the chunk's digp record (even when empty, as BDS
+// does), its digest version and one actorprefix record per entity, and
+// deletes the records of entities that left.
+func (db *DB) storeEntities(t *txn, k dbKey, entities []chunk.Entity) {
+	idsKey := append([]byte(dbkey.ActorDigestPrefix), index(k.pos, k.dim)...)
 
-	// load the ids of the previous entities
 	var previousIDs []int64
-	digpPrev, err := db.ldb.Get(idsKey, nil)
+	digpPrev, err := db.buf.get(idsKey)
 	if err != nil && !errors.Is(err, leveldb.ErrNotFound) {
 		db.conf.Log.Error("store entities: read chunk entity IDs: " + err.Error())
 	}
 	if err == nil {
-		for i := 0; i+8 <= len(digpPrev); i += 8 {
-			previousIDs = append(previousIDs, int64(binary.LittleEndian.Uint64(digpPrev[i:])))
+		for i := 0; i+actorKeySize <= len(digpPrev); i += actorKeySize {
+			previousIDs = append(previousIDs, actorIDFromKey(digpPrev[i:]))
 		}
 	}
 
+	ids := make([]byte, 0, actorKeySize*len(entities))
 	newIDs := make([]int64, 0, len(entities))
 	for _, e := range entities {
-		e.Data["UniqueID"] = e.ID
+		e.Data[nbtkey.UniqueID] = e.ID
 		b, err := nbt.MarshalEncoding(e.Data, nbt.LittleEndian)
 		if err != nil {
 			db.conf.Log.Error("store entities: encode NBT: " + err.Error())
 			continue
 		}
-		batch.Put(entityIndex(e.ID), b)
+		t.Put(entityIndex(e.ID), b)
 		newIDs = append(newIDs, e.ID)
+		ids = appendActorKey(ids, e.ID)
 	}
-
-	// Remove entities that are no longer referenced.
-	for _, uniqueID := range previousIDs {
-		if !slices.Contains(newIDs, uniqueID) {
-			batch.Delete(entityIndex(uniqueID))
+	for _, id := range previousIDs {
+		if slices.Contains(newIDs, id) || db.heldElsewhere(id, k) {
+			continue
 		}
+		t.Delete(entityIndex(id))
 	}
-	if len(entities) == 0 {
-		batch.Delete(idsKey)
-	} else {
-		// Save the index of entities in the chunk.
-		ids := make([]byte, 0, 8*len(newIDs))
-		for _, uniqueID := range newIDs {
-			ids = binary.LittleEndian.AppendUint64(ids, uint64(uniqueID))
-		}
-		batch.Put(idsKey, ids)
-	}
-
-	// Remove old entity data for this chunk.
-	batch.Delete(k.Sum(keyEntitiesOld))
+	t.Put(idsKey, ids)
+	t.Put(k.Sum(dbkey.TagActorDigestVersion), []byte{0})
 }
 
-func entityIndex(id int64) []byte {
-	return binary.LittleEndian.AppendUint64([]byte(keyEntity), uint64(id))
+// heldElsewhere reports whether another chunk now holds the record of entity id, which k's chunk
+// listed before: the record's position is in a different chunk and that chunk's digp lists id.
+// The entity then walked over and was saved there, so k must not delete the record. Every
+// dimension is checked at that chunk position, for an entity that went through a portal. Called
+// with db.entityMu held.
+func (db *DB) heldElsewhere(id int64, k dbKey) bool {
+	data, err := db.buf.get(entityIndex(id))
+	if err != nil {
+		return false
+	}
+	var rec map[string]any
+	if nbt.UnmarshalEncoding(data, &rec, nbt.LittleEndian) != nil {
+		return false
+	}
+	pos, _ := rec[nbtkey.Pos].([]any)
+	if len(pos) < 3 {
+		return false
+	}
+	x, okX := pos[0].(float32)
+	z, okZ := pos[2].(float32)
+	if !okX || !okZ {
+		return false
+	}
+	at := ChunkPos{int32(math.Floor(float64(x))) >> 4, int32(math.Floor(float64(z))) >> 4}
+	for _, dim := range []Dimension{Overworld, Nether, End} {
+		if at == k.pos && dim == k.dim {
+			continue
+		}
+		ids, err := db.buf.get(append([]byte(dbkey.ActorDigestPrefix), index(at, dim)...))
+		if err != nil {
+			continue
+		}
+		for i := 0; i+actorKeySize <= len(ids); i += actorKeySize {
+			if actorIDFromKey(ids[i:]) == id {
+				return true
+			}
+		}
+	}
+	return false
 }
 
-func (db *DB) storeBlockEntities(batch *leveldb.Batch, k dbKey, blockEntities []chunk.BlockEntity) {
-	if len(blockEntities) == 0 {
-		// The game keeps an empty value rather than deleting the key.
-		batch.Put(k.Sum(keyBlockEntities), nil)
+// storeScheduledUpdates writes a tick queue, or deletes it when empty, as
+// BDS does.
+func (db *DB) storeScheduledUpdates(t *txn, k dbKey, tag byte, tick int64, updates []chunk.ScheduledBlockUpdate) {
+	if len(updates) == 0 {
+		t.Delete(k.Sum(tag))
 		return
 	}
-
-	buf := bytes.NewBuffer(nil)
-	enc := nbt.NewEncoderWithEncoding(buf, nbt.LittleEndian)
-	for _, b := range blockEntities {
-		b.Data["x"], b.Data["y"], b.Data["z"] = int32(b.Pos[0]), int32(b.Pos[1]), int32(b.Pos[2])
-		if err := enc.Encode(b.Data); err != nil {
-			db.conf.Log.Error("store block entities: encode nbt: " + err.Error())
-		}
-	}
-	batch.Put(k.Sum(keyBlockEntities), buf.Bytes())
-}
-
-func (db *DB) storeScheduledUpdates(batch *leveldb.Batch, k dbKey, tick int64, updates []chunk.ScheduledBlockUpdate) {
-	if len(updates) == 0 {
-		batch.Delete(k.Sum(keyPendingScheduledTicks))
+	updates, err := chunk.PlainTicks(updates)
+	if err != nil {
+		db.conf.Log.Error("store scheduled updates: " + err.Error())
 		return
 	}
 	list := make([]map[string]any, len(updates))
 	bpe := chunk.BlockPaletteEncoding{Blocks: db.conf.Blocks, Upgrader: db.conf.Upgrader}
 	for i, update := range updates {
 		list[i] = map[string]any{
-			"x": int32(update.Pos[0]), "y": int32(update.Pos[1]), "z": int32(update.Pos[2]),
-			"time": update.Tick, "blockState": bpe.EncodeBlockState(update.Block),
+			nbtkey.X: int32(update.Pos[0]), nbtkey.Y: int32(update.Pos[1]), nbtkey.Z: int32(update.Pos[2]), //nolint:gosec // block coordinates fit in int32
+			nbtkey.Time: update.Tick, nbtkey.BlockState: bpe.EncodeBlockState(update.Block),
 		}
 	}
-	b, err := nbt.MarshalEncoding(scheduledUpdates{CurrentTick: int32(tick), TickList: list}, nbt.LittleEndian)
+	b, err := nbt.MarshalEncoding(scheduledUpdates{CurrentTick: int32(tick), TickList: list}, nbt.LittleEndian) //nolint:gosec // BDS stores the tick as int32
 	if err != nil {
 		db.conf.Log.Error("store scheduled updates: encode nbt: " + err.Error())
 		return
 	}
-	batch.Put(k.Sum(keyPendingScheduledTicks), b)
+	t.Put(k.Sum(tag), b)
 }
 
 type scheduledUpdates struct {
@@ -530,31 +626,59 @@ type scheduledUpdates struct {
 }
 
 // NewColumnIterator returns a ColumnIterator that may be used to iterate over all
-// position/chunk pairs in a database.
+// position/chunk pairs in a database. Buffered writes are flushed first.
 // An IteratorRange r may be passed to specify limits in terms of what chunks
 // should be read. r may be set to nil to read all chunks from the DB.
 func (db *DB) NewColumnIterator(r *IteratorRange) *ColumnIterator {
 	if r == nil {
 		r = &IteratorRange{}
 	}
-	return newColumnIterator(db, r)
+	it := newColumnIterator(db, r)
+	if db.conf.Blocks == nil {
+		it.err = ErrNoBlocks
+	} else if err := db.Flush(); err != nil {
+		it.err = err
+	}
+	return it
 }
 
-// Close closes the provider, saving any file that might need to be saved, such as the level.dat.
+// SaveLevelDat writes the level.dat as it is now, so a server that is killed loses little. It goes
+// to a new file first, so being killed in the middle cannot ruin the one there. Do not change
+// LevelDat while it runs.
+func (db *DB) SaveLevelDat() error {
+	if err := db.ldatFile.Marshal(*db.ldat); err != nil {
+		return fmt.Errorf("save level.dat: %w", err)
+	}
+	path := filepath.Join(db.dir, dbkey.LevelDatFile)
+	unfinished := path + ".new"
+	if err := db.ldatFile.WriteFile(unfinished); err != nil {
+		return fmt.Errorf("save level.dat: %w", err)
+	}
+	if err := os.Rename(unfinished, path); err != nil {
+		return fmt.Errorf("save level.dat: %w", err)
+	}
+	return nil
+}
+
+// Close flushes buffered writes and closes the provider, saving any file
+// that might need to be saved, such as the level.dat.
 func (db *DB) Close() error {
+	close(db.stop)
+	<-db.stopped
 	db.ldat.LastPlayed = time.Now().Unix()
 
 	var errs []error
-	if err := db.ldatFile.Marshal(*db.ldat); err != nil {
-		errs = append(errs, fmt.Errorf("close: %w", err))
-	} else if err := db.ldatFile.WriteFile(filepath.Join(db.dir, "level.dat")); err != nil {
+	if err := db.Flush(); err != nil {
 		errs = append(errs, fmt.Errorf("close: %w", err))
 	}
-	if err := os.WriteFile(filepath.Join(db.dir, "levelname.txt"), []byte(db.ldat.LevelName), 0o644); err != nil { //nolint:gosec // world files are meant to be readable
+	if err := db.SaveLevelDat(); err != nil {
+		errs = append(errs, fmt.Errorf("close: %w", err))
+	}
+	if err := os.WriteFile(filepath.Join(db.dir, dbkey.LevelNameFile), []byte(db.ldat.LevelName), 0o644); err != nil { //nolint:gosec // world files are meant to be readable
 		errs = append(errs, fmt.Errorf("close: write levelname.txt: %w", err))
 	}
 	// Always close the database, even if level.dat could not be saved.
-	if err := db.ldb.Close(); err != nil {
+	if err := db.kv.Close(); err != nil {
 		errs = append(errs, fmt.Errorf("close: leveldb: %w", err))
 	}
 	return errors.Join(errs...)
@@ -574,7 +698,7 @@ func (k dbKey) Sum(p ...byte) []byte {
 // index returns the key prefix for a chunk: X and Z, followed by the
 // dimension ID for every dimension except the Overworld.
 func index(position ChunkPos, dim Dimension) []byte {
-	x, z := uint32(position[0]), uint32(position[1])
+	x, z := uint32(position[0]), uint32(position[1]) //nolint:gosec // raw int32 bits
 	b := make([]byte, 12)
 
 	binary.LittleEndian.PutUint32(b, x)
@@ -582,15 +706,48 @@ func index(position ChunkPos, dim Dimension) []byte {
 	if dim == 0 {
 		return b[:8]
 	}
-	binary.LittleEndian.PutUint32(b[8:], uint32(dim))
+	binary.LittleEndian.PutUint32(b[8:], uint32(dim)) //nolint:gosec // raw int32 bits
 	return b
 }
 
 // blockPosFromNBT returns a position from the X, Y and Z components stored in the NBT data map passed. The
 // map is assumed to have an 'x', 'y' and 'z' key.
 func blockPosFromNBT(data map[string]any) cube.Pos {
-	x, _ := data["x"].(int32)
-	y, _ := data["y"].(int32)
-	z, _ := data["z"].(int32)
+	x, _ := data[nbtkey.X].(int32)
+	y, _ := data[nbtkey.Y].(int32)
+	z, _ := data[nbtkey.Z].(int32)
 	return cube.Pos{int(x), int(y), int(z)}
+}
+
+// extraTags reads the chunk keys kept raw in Column.Extra. Nil if the chunk
+// has none.
+func (db *DB) extraTags(rd *chunkReader, k dbKey) (map[byte][]byte, error) {
+	var extra map[byte][]byte
+	for _, tag := range extraChunkTags {
+		v, err := rd.get(k.Sum(tag))
+		if errors.Is(err, leveldb.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("tag %q: %w", tag, err)
+		}
+		if extra == nil {
+			extra = map[byte][]byte{}
+		}
+		extra[tag] = slices.Clone(v)
+	}
+	return extra, nil
+}
+
+// storeExtraTags writes Column.Extra back and deletes the tags BDS deletes
+// when a chunk has none of them. Tags this package decodes itself are
+// ignored, so Extra cannot overwrite them.
+func (db *DB) storeExtraTags(t *txn, k dbKey, extra map[byte][]byte) {
+	for _, tag := range extraChunkTags {
+		if v, ok := extra[tag]; ok {
+			t.Put(k.Sum(tag), v)
+		} else if slices.Contains(deletedWhenAbsent[:], tag) {
+			t.Delete(k.Sum(tag))
+		}
+	}
 }

@@ -1,0 +1,5 @@
+# String literals that have no name yet, by package: "folder count". Counts may only go down.
+leveldb 43
+leveldb/storage 14
+leveldb/table 10
+leveldb/testutil 55

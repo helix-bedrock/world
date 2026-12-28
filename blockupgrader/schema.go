@@ -104,21 +104,21 @@ func (s schema) applyPropertyFlattened(info schemaFlattenInfo, oldName string, p
 	var embedKey string
 	val, _ := properties[info.FlattenedProperty]
 	if info.FlattenedPropertyType == "" {
-		info.FlattenedPropertyType = "string"
+		info.FlattenedPropertyType = flattenString
 	}
 	switch info.FlattenedPropertyType {
-	case "string":
+	case flattenString:
 		if v, ok := val.(string); ok {
 			embedKey = v
 		}
-	case "int":
+	case flattenInt:
 		if v, ok := val.(int32); ok {
 			val = int(v)
 		}
 		if v, ok := val.(int); ok {
 			embedKey = strconv.Itoa(v)
 		}
-	case "byte":
+	case flattenByte:
 		if v, ok := val.(byte); ok {
 			embedKey = strconv.Itoa(int(v))
 		}
