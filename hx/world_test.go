@@ -194,6 +194,56 @@ func TestWorld(t *testing.T) {
 
 // TestObjectsResave checks a smaller re-save drops old payloads, and that a
 // snapshot taken before still reads the old objects.
+// TestPlayerSelfSignedIDNotShared checks a login cannot load or take over
+// another account's player by sending that account's SelfSignedID.
+func TestPlayerSelfSignedIDNotShared(t *testing.T) {
+	dir := t.TempDir()
+	w := openTestWorld(t, dir)
+	a := PlayerIDs{MsaID: "msa-a", SelfSignedID: "self-a"}
+	r := w.NewRound()
+	if err := r.PutPlayer(a, map[string]any{"a": int32(1)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Commit(r); err != nil {
+		t.Fatal(err)
+	}
+	// Another account sending a's SelfSignedID finds nothing.
+	reuse := PlayerIDs{MsaID: "msa-b", SelfSignedID: a.SelfSignedID}
+	if data, ok, err := w.LoadPlayer(reuse); err != nil || ok {
+		t.Fatalf("other account loaded: %v %v %v", data, ok, err)
+	}
+	// Saving it keeps a's lookup key and saves b under its own MSA ID.
+	r = w.NewRound()
+	if err := r.PutPlayer(reuse, map[string]any{"b": int32(2)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Commit(r); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	w = openTestWorld(t, dir)
+	defer func() { _ = w.Close() }()
+	if data, ok, err := w.LoadPlayer(a); err != nil || !ok || data["a"] != int32(1) {
+		t.Fatalf("account a: %v %v %v", data, ok, err)
+	}
+	if data, ok, err := w.LoadPlayer(reuse); err != nil || !ok || data["b"] != int32(2) {
+		t.Fatalf("account b: %v %v %v", data, ok, err)
+	}
+	if data, ok, err := w.LoadPlayer(PlayerIDs{SelfSignedID: a.SelfSignedID}); err != nil || !ok || data["a"] != int32(1) {
+		t.Fatalf("a by SelfSignedID: %v %v %v", data, ok, err)
+	}
+	// a on a new device is still a, and b on a new device is still b.
+	moved := PlayerIDs{MsaID: a.MsaID, SelfSignedID: "self-a2"}
+	if data, ok, err := w.LoadPlayer(moved); err != nil || !ok || data["a"] != int32(1) {
+		t.Fatalf("a on a new device: %v %v %v", data, ok, err)
+	}
+	if data, ok, err := w.LoadPlayer(PlayerIDs{MsaID: reuse.MsaID, SelfSignedID: "self-b2"}); err != nil || !ok || data["b"] != int32(2) {
+		t.Fatalf("b on a new device: %v %v %v", data, ok, err)
+	}
+}
+
 func TestObjectsResave(t *testing.T) {
 	w := openTestWorld(t, t.TempDir())
 	defer func() { _ = w.Close() }()

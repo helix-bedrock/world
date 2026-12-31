@@ -41,7 +41,8 @@ Package-by-package map of the library. Not loaded into agent context; search it 
   block entities, ticks and entities as BDS stores them), and the world
   provider (`world.go`: regions of 32x32 chunks, reads shared by World and
   Snapshot through `view`; `round.go`: save rounds, atomic across files;
-  `players.go`: BDS's player keys; `leveldat.go`: level.dat in world.hx)
+  `players.go`: BDS's player keys, a SelfSignedID lookup only matching its own
+  account; `leveldat.go`: level.dat in world.hx)
   and live backups (`backup.go`: from a snapshot to a `BackupTarget`, full
   or incremental, paced; `backup_dir.go`: backup folders, `Restore`,
   `Round.RestoreChunk` into a running world; `backup_archive.go`: one-stream

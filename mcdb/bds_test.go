@@ -238,6 +238,43 @@ func TestPlayers(t *testing.T) {
 	}
 }
 
+// TestPlayerSelfSignedIDNotShared checks a login cannot load or take over
+// another account's player by sending that account's SelfSignedID.
+func TestPlayerSelfSignedIDNotShared(t *testing.T) {
+	dir := t.TempDir()
+	db := openTest(t, dir)
+	a := PlayerIDs{MsaID: "msa-a", SelfSignedID: "self-a"}
+	if err := db.StorePlayer(a, map[string]any{"a": int32(1)}); err != nil {
+		t.Fatal(err)
+	}
+	// Another account sending a's SelfSignedID finds nothing.
+	reuse := PlayerIDs{MsaID: "msa-b", SelfSignedID: a.SelfSignedID}
+	if data, ok, err := db.LoadPlayer(reuse); err != nil || ok {
+		t.Fatalf("other account loaded: %v %v %v", data, ok, err)
+	}
+	// Saving it keeps a's lookup key and saves b under its own MSA ID.
+	if err := db.StorePlayer(reuse, map[string]any{"b": int32(2)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db = openTest(t, dir)
+	defer func() { _ = db.Close() }()
+	if data, ok, err := db.LoadPlayer(a); err != nil || !ok || data["a"] != int32(1) {
+		t.Fatalf("account a: %v %v %v", data, ok, err)
+	}
+	if data, ok, err := db.LoadPlayer(reuse); err != nil || !ok || data["b"] != int32(2) {
+		t.Fatalf("account b: %v %v %v", data, ok, err)
+	}
+	if data, ok, err := db.LoadPlayer(PlayerIDs{SelfSignedID: a.SelfSignedID}); err != nil || !ok || data["a"] != int32(1) {
+		t.Fatalf("a by SelfSignedID: %v %v %v", data, ok, err)
+	}
+	if data, ok, err := db.LoadPlayer(PlayerIDs{MsaID: reuse.MsaID, SelfSignedID: "self-b2"}); err != nil || !ok || data["b"] != int32(2) {
+		t.Fatalf("b on a new device: %v %v %v", data, ok, err)
+	}
+}
+
 func TestLevelKeys(t *testing.T) {
 	db := openTest(t, t.TempDir())
 	defer func() { _ = db.Close() }()

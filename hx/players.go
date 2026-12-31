@@ -126,9 +126,19 @@ func (r *Round) putLookup(ids PlayerIDs, look *playerLookup, known bool) error {
 		return fmt.Errorf("hx: store player: %w", err)
 	}
 	for _, id := range [...]string{ids.MsaID, ids.SelfSignedID} {
-		if id != "" {
-			r.b.Put(r.w.players, KindPlayer, []byte(dbkey.PlayerPrefix+id), b)
+		if id == "" {
+			continue
 		}
+		// A SelfSignedID is chosen by the client, so a lookup key that
+		// already holds another account's record stays with that account.
+		prev, ok, err := r.storedLookup(id)
+		if err != nil {
+			return err
+		}
+		if ok && prev.MsaID != ids.MsaID {
+			continue
+		}
+		r.b.Put(r.w.players, KindPlayer, []byte(dbkey.PlayerPrefix+id), b)
 	}
 	if r.newPlayers == nil {
 		r.newPlayers = map[PlayerIDs]playerLookup{}
@@ -137,29 +147,65 @@ func (r *Round) putLookup(ids PlayerIDs, look *playerLookup, known bool) error {
 	return nil
 }
 
-// playerLookup reads the lookup record of the first ID that has one.
+// playerLookup reads the lookup record of ids: the MSA ID's first, as it does
+// not change between devices, then the SelfSignedID's. The SelfSignedID is
+// chosen by the client, so a record under it is only used when it is of the
+// same account: a login with an MSA ID never takes another account's record
+// that carries its SelfSignedID.
 func (v view) playerLookup(ids PlayerIDs) (playerLookup, bool, error) {
-	for _, id := range [...]string{ids.MsaID, ids.SelfSignedID} {
-		if id == "" {
-			continue
-		}
-		b, err := v.get(v.w.players, []byte(dbkey.PlayerPrefix+id), nil)
-		if errors.Is(err, store.ErrNotFound) {
-			continue
-		}
+	if ids.MsaID != "" {
+		look, ok, err := v.lookupRecord(ids.MsaID)
 		if err != nil {
-			return playerLookup{}, false, fmt.Errorf("hx: player lookup %v: %w", id, err)
+			return playerLookup{}, false, err
 		}
-		var look playerLookup
-		if err := nbt.UnmarshalEncoding(b, &look, nbt.LittleEndian); err != nil {
-			return playerLookup{}, false, fmt.Errorf("hx: player lookup %v: %w", id, err)
+		if ok && (look.MsaID == "" || look.MsaID == ids.MsaID) {
+			return look, true, nil
 		}
-		if len(look.ServerID) <= len(dbkey.PlayerServerPrefix) {
-			return playerLookup{}, false, fmt.Errorf("hx: player lookup %v: bad server ID %q", id, look.ServerID)
+	}
+	if ids.SelfSignedID != "" {
+		look, ok, err := v.lookupRecord(ids.SelfSignedID)
+		if err != nil {
+			return playerLookup{}, false, err
 		}
-		return look, true, nil
+		if ok && ids.MsaID != "" && look.MsaID != ids.MsaID {
+			return playerLookup{}, false, nil
+		}
+		return look, ok, nil
 	}
 	return playerLookup{}, false, nil
+}
+
+// lookupRecord reads the player_<id> lookup record, and false if there is none.
+func (v view) lookupRecord(id string) (playerLookup, bool, error) {
+	b, err := v.get(v.w.players, []byte(dbkey.PlayerPrefix+id), nil)
+	if errors.Is(err, store.ErrNotFound) {
+		return playerLookup{}, false, nil
+	}
+	if err != nil {
+		return playerLookup{}, false, fmt.Errorf("hx: player lookup %v: %w", id, err)
+	}
+	return decodeLookup(id, b)
+}
+
+// decodeLookup decodes the player_<id> lookup record of id.
+func decodeLookup(id string, b []byte) (playerLookup, bool, error) {
+	var look playerLookup
+	if err := nbt.UnmarshalEncoding(b, &look, nbt.LittleEndian); err != nil {
+		return playerLookup{}, false, fmt.Errorf("hx: player lookup %v: %w", id, err)
+	}
+	if len(look.ServerID) <= len(dbkey.PlayerServerPrefix) {
+		return playerLookup{}, false, fmt.Errorf("hx: player lookup %v: bad server ID %q", id, look.ServerID)
+	}
+	return look, true, nil
+}
+
+// storedLookup reads the lookup record of id as this round will save it: the
+// round's own write if it has one, else the world's.
+func (r *Round) storedLookup(id string) (playerLookup, bool, error) {
+	if b, ok := r.b.Value(r.w.players, []byte(dbkey.PlayerPrefix+id)); ok {
+		return decodeLookup(id, b)
+	}
+	return r.w.lookupRecord(id)
 }
 
 // PlayerRecord reads a players.hx record by its BDS key into dst[:0], or
